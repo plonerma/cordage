@@ -25,20 +25,14 @@ dependencies = [
   "docstring_parser",
   "colorlog",
   "dacite",
+  "toml",
+  "ruamel.yaml",
 ]
 
 [project.urls]
 Documentation = "https://plonerma.github.io/cordage/"
 Issues = "https://github.com/plonerma/cordage/issues"
 Source = "https://github.com/plonerma/cordage"
-
-[project.optional-dependencies]
-toml = [
-  "toml",
-]
-yaml = [
-  "ruamel.yaml",
-]
 
 [dependency-groups]
 dev = [

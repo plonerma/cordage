@@ -1,50 +1,27 @@
 """Read and write dictionaries from/to TOML, YAML, and JSON files."""
 
+import json
 from collections.abc import Callable, Mapping
 from os import PathLike
 from pathlib import Path
 from typing import Any
+
+import toml
+from ruamel.yaml import YAML
 
 
 def get_loader(extension: str) -> Callable:
     """Load module for reading a file with the given extension."""
 
     msg = f"Unrecognized file format: '.{extension}' (supported are .toml, .yaml, and .json)."
-    if extension not in ("toml", "yaml", "yml", "yl", "json"):
-        raise RuntimeError(msg)
-
-    loader: Callable
-
     if extension == "toml":
-        try:
-            from toml import load as toml_loader  # noqa: PLC0415
-
-            loader = toml_loader
-        except ModuleNotFoundError as exc:
-            msg = f"Package toml is required to read .{extension} files."
-            raise RuntimeError(msg) from exc
-
+        return toml.load
     elif extension in ("yaml", "yml", "yl"):
-        try:
-            from ruamel.yaml import YAML  # noqa: PLC0415
-
-            yaml = YAML(typ="safe")
-
-            loader = yaml.load
-        except ModuleNotFoundError as exc:
-            msg = f"Package pyyaml is required to read .{extension} files."
-            raise RuntimeError(msg) from exc
-
+        return YAML(typ="safe").load
+    elif extension == "json":
+        return json.load
     else:
-        try:
-            from json import load as json_loader  # noqa: PLC0415
-
-            loader = json_loader
-        except ModuleNotFoundError as exc:
-            msg = f"Package json is required to read .{extension} files."
-            raise RuntimeError(msg) from exc
-
-    return loader
+        raise RuntimeError(msg)
 
 
 def read_dict_from_file(path: PathLike) -> dict[str, Any]:
@@ -62,40 +39,16 @@ def read_dict_from_file(path: PathLike) -> dict[str, Any]:
 
 def get_writer(extension: str) -> Callable:
     """Load module for reading a file with the given extension."""
-    if extension not in ("toml", "yaml", "yml", "yl", "json"):
-        msg = f"Unrecognized file format: '.{extension}' (supported are .toml, .yaml, and .json)."
-        raise RuntimeError(msg)
 
-    writer: Callable
-
+    msg = f"Unrecognized file format: '.{extension}' (supported are .toml, .yaml, and .json)."
     if extension == "toml":
-        try:
-            from toml import dump as toml_dump  # noqa: PLC0415
-
-            writer = toml_dump
-        except ModuleNotFoundError as exc:
-            msg = f"Package toml is required to read .{extension} files."
-            raise RuntimeError(msg) from exc
-
+        return toml.dump
     elif extension in ("yaml", "yml", "yl"):
-        try:
-            from yaml import dump as yaml_dump  # noqa: PLC0415
-
-            writer = yaml_dump
-        except ModuleNotFoundError as exc:
-            msg = f"Package pyyaml is required to write .{extension} files."
-            raise RuntimeError(msg) from exc
-
+        return YAML(typ="safe").dump
+    elif extension == "json":
+        return json.dump
     else:
-        try:
-            from json import dump as json_dump  # noqa: PLC0415
-
-            writer = json_dump
-        except ModuleNotFoundError as exc:
-            msg = f"Package json is required to read .{extension} files."
-            raise RuntimeError(msg) from exc
-
-    return writer
+        raise RuntimeError(msg)
 
 
 def write_dict_to_file(path: PathLike, data: Mapping[str, Any]):
