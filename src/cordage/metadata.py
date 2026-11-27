@@ -4,35 +4,19 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from dataclasses import replace as dataclass_replace
 from datetime import datetime
-from enum import Enum
 from os import PathLike
 from pathlib import Path
 from typing import Any
 
 from cordage.global_config import GlobalConfig
+from cordage.type_defs import Status
 from cordage.utils.log import logger
 from cordage.utils.serialization import (
     from_dict,
     to_dict,
 )
 
-
-class Status(str, Enum):
-    UNKOWN = "unkown"
-    PENDING = "pending"
-    RUNNING = "running"
-    COMPLETE = "complete"
-    FAILED = "failed"
-    ABORTED = "aborted"
-    SKIPPED = "skipped"
-
-    def __str__(self) -> str:
-        return self.value
-
-    @property
-    def has_started(self):
-        """Whether the experiment has started (is not pending)."""
-        return self not in (self.UNKOWN, self.PENDING)
+__all__ = ["Annotatable", "Metadata", "MetadataStore", "Status"]
 
 
 @dataclass
