@@ -45,7 +45,7 @@ For more detailed information, check out the [documentation](https://plonerma.gi
 
 ### Installation
 
-In an environment of your choice (python>=3.8), run:
+In an environment of your choice (python>=3.10), run:
 
 ```bash
 pip install cordage
