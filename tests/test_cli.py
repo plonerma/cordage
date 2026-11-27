@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 
 import pytest
 from config_classes import LongConfig, SimpleConfig
@@ -85,3 +86,21 @@ def test_explicit_description(capfd, global_config):
     out, _ = capfd.readouterr()
 
     assert "EXPLICIT_DESCRIPTION" in out
+
+
+def test_unresolvable_annotation_is_excluded_from_cli(global_config):
+    """Unresolvable annotations are skipped, not fatal."""
+
+    @dataclass
+    class BrokenConfig:
+        a: int = 1
+        broken: "DoesNotExist" = "x"  # noqa: F821  # ty: ignore[unresolved-reference]
+
+    def func(config: BrokenConfig):
+        raise NotImplementedError
+
+    context = cordage.FunctionContext(func, global_config=global_config)
+
+    help_text = context.argument_parser.format_help()
+    assert "--a" in help_text
+    assert "--broken" not in help_text

@@ -482,6 +482,7 @@ class FunctionContext(TrialIndexMixin):
                     field.name,
                     field.type,
                 )
+                continue
 
             self._add_argument_to_parser(
                 arg_name,
