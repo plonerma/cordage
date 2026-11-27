@@ -6,7 +6,7 @@ from config_classes import NestedConfig as Config
 
 import cordage
 from cordage import Series
-from cordage.context import TrialIndexMixin
+from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
 def test_trial_series_list(global_config, resources_path):
@@ -132,13 +132,12 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
     ],
 )
 def test_trial_range_entry_matching(text, match):
-    m = TrialIndexMixin()
     if match is False:
         with pytest.raises(ValueError):
-            m.match_trial_range_entry(text)
+            match_trial_range_entry(text)
 
     else:
-        assert m.match_trial_range_entry(text) == match
+        assert match_trial_range_entry(text) == match
 
 
 @pytest.mark.parametrize(
@@ -152,10 +151,9 @@ def test_trial_range_entry_matching(text, match):
     ],
 )
 def test_trial_range_matching(text, match):
-    m = TrialIndexMixin()
     if not match:
         with pytest.raises(ValueError):
-            m.match_trial_range(text)
+            match_trial_range(text)
 
     else:
-        assert m.match_trial_range(text) == match
+        assert match_trial_range(text) == match

@@ -1,7 +1,6 @@
 import argparse
 import dataclasses
 import inspect
-import re
 import sys
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager, nullcontext
@@ -25,6 +24,7 @@ from docstring_parser import parse as parse_docstring
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.global_config import GlobalConfig
+from cordage.trial_index import match_trial_range
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.fileio import read_dict_from_file
 from cordage.utils.log import logger
@@ -132,46 +132,7 @@ class ExperimentStack(metaclass=Singleton):
 experiment_stack: ExperimentStack = ExperimentStack()
 
 
-class TrialIndexMixin:
-    trial_index_pattern = re.compile(
-        r"^(?!-\s*$)"  # Not just a dash
-        r"(?P<start>\d+)?"  # Optional range start
-        r"\s*(?P<is_range>-)?"  # optional range indicator
-        r"\s*(?P<end>\d+)??$"  # Optional range end (if only one number, start is used)
-    )
-
-    def match_trial_range_entry(
-        self,
-        value,
-    ) -> int | tuple[int | None, int | None]:
-        match = self.trial_index_pattern.match(value.strip())
-        if not match:
-            msg = (
-                f"'{value}' does not match the single index or range pattern "
-                "(either 'I' or 'I-J', with positive ints I&J)."
-            )
-            raise ValueError(msg)
-
-        # If '-' is included, a range is specified
-        elif match.group("is_range"):
-            start = match.group("start")
-            if start is not None:
-                start = int(start)
-
-            end = match.group("end")
-            if end is not None:
-                end = int(end)
-
-            return (start, end)
-
-        else:
-            return int(match.group("start"))
-
-    def match_trial_range(self, value) -> TrialIndices:
-        return [self.match_trial_range_entry(v) for v in value.split(",")]
-
-
-class FunctionContext(TrialIndexMixin):
+class FunctionContext:
     """Wrapper for a function which accepts a dataclass configuration.
 
     This class can be used to:
@@ -273,7 +234,7 @@ class FunctionContext(TrialIndexMixin):
 
         self.argument_parser.add_argument(
             "--trial-index",
-            type=self.match_trial_range,
+            type=match_trial_range,
             help="Execute only the specified trials.",
             default=MISSING,
             dest=self.global_config._trial_indices_key,
