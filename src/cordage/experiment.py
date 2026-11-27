@@ -24,8 +24,8 @@ except ImportError:
     colorlog = None
 
 
-from cordage.metadata import Annotatable, Metadata, Status
-from cordage.type_defs import ConfigClass, TrialIndices, TrialIndicesEntry
+from cordage.metadata import Annotatable, Metadata
+from cordage.type_defs import ConfigClass, Status, TrialIndices, TrialIndicesEntry
 from cordage.utils.log import logger
 from cordage.utils.nested import flattened_items, nest_items, nested_update
 from cordage.utils.serialization import from_dict

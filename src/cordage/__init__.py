@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 
 from cordage import exceptions
 from cordage.context import FunctionContext, experiment_stack
-from cordage.experiment import Experiment, Metadata, Series, Status, Trial
+from cordage.experiment import Experiment, Series, Trial
 from cordage.global_config import GlobalConfig
+from cordage.metadata import Metadata
+from cordage.type_defs import Status
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance

@@ -23,9 +23,9 @@ from typing import (
 from docstring_parser import parse as parse_docstring
 
 from cordage.exceptions import InvalidValueError
-from cordage.experiment import Experiment, Series, Status, Trial
+from cordage.experiment import Experiment, Series, Trial
 from cordage.global_config import GlobalConfig
-from cordage.type_defs import ConfigClass, TrialIndices
+from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.fileio import read_dict_from_file
 from cordage.utils.log import logger
 from cordage.utils.nested import nest_items, nested_update
