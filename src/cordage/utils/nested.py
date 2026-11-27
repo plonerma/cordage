@@ -16,7 +16,7 @@ def flattened_items(
 ) -> Generator[tuple[tuple[Any, ...], Any], None, None]: ...
 
 
-# spearator given
+# separator given
 @overload
 def flattened_items(
     nested_dict: dict[Any, Any], *, sep: str, prefix: tuple[str, ...] = ()

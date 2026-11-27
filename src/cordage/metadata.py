@@ -31,7 +31,7 @@ class Status(str, Enum):
 
     @property
     def has_started(self):
-        """The pname property."""
+        """Whether the experiment has started (is not pending)."""
         return self not in (self.UNKOWN, self.PENDING)
 
 

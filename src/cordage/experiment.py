@@ -277,7 +277,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
             except FileExistsError:
                 if self.global_config.overwrite_existing:
                     logger.warning(
-                        "Path %s does existing. Replacing directory with new one.", str(path)
+                        "Path %s already exists. Replacing directory with new one.", str(path)
                     )
                     shutil.rmtree(path)
                     path.mkdir(parents=True)

@@ -421,7 +421,7 @@ class FunctionContext(TrialIndexMixin):
 
         else:
             logger.info(
-                "Field `%s` us unsupported type: %s. Field will be excluded from CLI options.",
+                "Field `%s` has unsupported type: %s. Field will be excluded from CLI options.",
                 arg_name,
                 str(arg_type),
             )
@@ -443,7 +443,7 @@ class FunctionContext(TrialIndexMixin):
 
         if config_cls in visited:
             logger.warning(
-                "Recursiveconfig `%s` at `s`; not expanded", config_cls.__name__, prefix
+                "Recursive config `%s` at `%s`; not expanded", config_cls.__name__, prefix
             )
 
         visited = visited | {config_cls}
@@ -583,9 +583,8 @@ class FunctionContext(TrialIndexMixin):
             argument_data = new_conf_data
 
             if not self.global_config.config_only:
-                # another series comment might be given via the confi
-                # g file
-                # in this case, the comments are added to another
+                # another series comment might be given via the config
+                # file; in this case, the two comments are combined
                 conf_file_comment = argument_data.pop(
                     self.global_config._experiment_comment_key, None
                 )
