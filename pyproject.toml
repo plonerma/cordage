@@ -44,7 +44,6 @@ yaml = [
 dev = [
   "pytest",
   "coverage[toml]>=6.5",
-  "pytest",
   "pytest-timeout",
   "mkdocs",
   "mkdocs-material",
