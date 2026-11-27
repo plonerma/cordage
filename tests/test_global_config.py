@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 import cordage
 from cordage import GlobalConfig
-from cordage.util import to_dict
+from cordage.utils.serialization import to_dict
 
 
 def test_global_config(global_config: "DataclassInstance"):

@@ -6,7 +6,8 @@ from config_classes import NestedConfig
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage.util import from_file, get_nested_field, set_nested_field, to_file
+from cordage.utils.nested import get_nested_field, set_nested_field
+from cordage.utils.serialization import from_file, to_file
 
 
 @pytest.mark.parametrize("extension", ["toml", "yaml", "yml", "yl", "json"])

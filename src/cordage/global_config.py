@@ -4,9 +4,9 @@ from os import PathLike
 from pathlib import Path
 from typing import Any, ClassVar, Union
 
-from cordage.util import from_dict as config_from_dict
-from cordage.util import from_file as config_from_file
-from cordage.util import logger
+from cordage.utils.log import logger
+from cordage.utils.serialization import from_dict as config_from_dict
+from cordage.utils.serialization import from_file as config_from_file
 
 _warned_deprecated_nested_global_config: bool = False
 

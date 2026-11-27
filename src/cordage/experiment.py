@@ -13,7 +13,6 @@ from typing import (
     Any,
     Generic,
     Literal,
-    TypeVar,
     overload,
 )
 
@@ -24,25 +23,13 @@ try:
 except ImportError:
     colorlog = None
 
-import typing
 
 from cordage.metadata import Annotatable, Metadata, Status
-from cordage.util import (
-    TrialIndices,
-    TrialIndicesEntry,
-    config_output_dir_type,
-    flattened_items,
-    from_dict,
-    logger,
-    nest_items,
-    nested_update,
-)
-
-if typing.TYPE_CHECKING:
-    from _typeshed import DataclassInstance
-
-
-ConfigClass = TypeVar("ConfigClass", bound="DataclassInstance")
+from cordage.type_defs import ConfigClass, TrialIndices, TrialIndicesEntry
+from cordage.utils.log import logger
+from cordage.utils.nested import flattened_items, nest_items, nested_update
+from cordage.utils.serialization import from_dict
+from cordage.utils.type_resolution import config_output_dir_type
 
 
 class Experiment(Annotatable, Generic[ConfigClass]):

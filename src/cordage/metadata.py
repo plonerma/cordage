@@ -4,33 +4,17 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from dataclasses import replace as dataclass_replace
 from datetime import datetime
+from enum import Enum
 from os import PathLike
 from pathlib import Path
-from typing import (
-    Any,
-    TypeVar,
-)
-
-try:
-    import colorlog
-except ImportError:
-    colorlog = None
-
-import typing
-from enum import Enum
+from typing import Any
 
 from cordage.global_config import GlobalConfig
-from cordage.util import (
+from cordage.utils.log import logger
+from cordage.utils.serialization import (
     from_dict,
-    logger,
     to_dict,
 )
-
-if typing.TYPE_CHECKING:
-    from _typeshed import DataclassInstance
-
-
-ConfigClass = TypeVar("ConfigClass", bound="DataclassInstance")
 
 
 class Status(str, Enum):

@@ -5,7 +5,7 @@ from config_classes import NestedConfig, SimpleConfig
 
 import cordage
 from cordage import Experiment, Series, Trial
-from cordage.util import logger
+from cordage.utils.log import logger
 
 
 @pytest.mark.timeout(1)

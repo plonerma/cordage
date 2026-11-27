@@ -25,15 +25,11 @@ from docstring_parser import parse as parse_docstring
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Status, Trial
 from cordage.global_config import GlobalConfig
-from cordage.util import (
-    ConfigClass,
-    TrialIndices,
-    logger,
-    nest_items,
-    nested_update,
-    read_dict_from_file,
-    resolve_type_annotations,
-)
+from cordage.type_defs import ConfigClass, TrialIndices
+from cordage.utils.fileio import read_dict_from_file
+from cordage.utils.log import logger
+from cordage.utils.nested import nest_items, nested_update
+from cordage.utils.type_resolution import resolve_type_annotations
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
