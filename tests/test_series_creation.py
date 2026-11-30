@@ -9,7 +9,7 @@ from cordage import Series
 from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
-def test_trial_series_list(global_config, resources_path):
+def test_trial_series_list(settings, resources_path):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
@@ -17,7 +17,7 @@ def test_trial_series_list(global_config, resources_path):
 
     config_file = resources_path / "series_list.yml"
 
-    series = cordage.run(func, args=[str(config_file)], global_config=global_config)
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
 
     assert isinstance(series, Series)
 
@@ -29,13 +29,13 @@ def test_trial_series_list(global_config, resources_path):
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
 
-        assert t.output_dir == global_config.base_output_dir / "experiment" / str(i)
+        assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 
 
 @pytest.mark.parametrize("zero_pad", (True, False))
 @pytest.mark.parametrize("letter", "abc")
-def test_more_trial_series(global_config, resources_path, letter, zero_pad):
-    global_config = replace(global_config, zero_pad_trial_output_dir=zero_pad)
+def test_more_trial_series(settings, resources_path, letter, zero_pad):
+    settings = replace(settings, zero_pad_trial_output_dir=zero_pad)
 
     trial_store: list[cordage.Trial] = []
 
@@ -47,7 +47,7 @@ def test_more_trial_series(global_config, resources_path, letter, zero_pad):
     cordage.run(
         func,
         args=[str(config_file), "--alpha.b", "b_incorrect"],
-        global_config=global_config,
+        settings=settings,
     )
 
     assert len(trial_store) == trial_store[0].config.alphas * trial_store[0].config.betas
@@ -61,20 +61,20 @@ def test_more_trial_series(global_config, resources_path, letter, zero_pad):
         assert trial.metadata.parent_dir.parts[-1] == "experiment"
 
         if len(trial_store) < 10 or not zero_pad:
-            assert trial.output_dir == global_config.base_output_dir / "experiment" / f"{i}"
+            assert trial.output_dir == settings.base_output_dir / "experiment" / f"{i}"
 
         else:
-            assert trial.output_dir == global_config.base_output_dir / "experiment" / f"{i:02}"
+            assert trial.output_dir == settings.base_output_dir / "experiment" / f"{i:02}"
 
 
-def test_invalid_trial_series(global_config, resources_path):
+def test_invalid_trial_series(settings, resources_path):
     def func(config: Config, cordage_trial: cordage.Trial):
         pass
 
     config_file = resources_path / "series_invalid.json"
 
     with pytest.raises(ValueError):
-        cordage.run(func, args=[str(config_file)], global_config=global_config)
+        cordage.run(func, args=[str(config_file)], settings=settings)
 
 
 @pytest.mark.parametrize(
@@ -87,7 +87,7 @@ def test_invalid_trial_series(global_config, resources_path):
         (("--trial-index", "-3"), (1, 2, 3)),
     ],
 )
-def test_partial_series_execution(global_config, resources_path, expected_trials, args):
+def test_partial_series_execution(settings, resources_path, expected_trials, args):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
@@ -95,7 +95,7 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
 
     config_file = resources_path / "series_list.yml"
 
-    cordage.run(func, args=[str(config_file), *args], global_config=global_config)
+    cordage.run(func, args=[str(config_file), *args], settings=settings)
 
     assert len(trial_store) == len(expected_trials)
 
@@ -105,7 +105,7 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
 
-        assert t.output_dir == global_config.base_output_dir / "experiment" / str(i)
+        assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 
 
 @pytest.mark.parametrize(

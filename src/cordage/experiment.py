@@ -47,7 +47,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
 
     @property
     def log_path(self) -> Path:
-        return self.output_dir / self.global_config.logging_filename
+        return self.output_dir / self.settings.logging_filename
 
     @property
     def status(self) -> Status:
@@ -198,7 +198,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
     def setup_log(self):
         logger = logging.getLogger()
 
-        if not self.global_config.logging_use:
+        if not self.settings.logging_use:
             return
 
         # in this case, a StreamHandler was set up by the series
@@ -206,7 +206,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
 
         handler: logging.Handler
 
-        if self.global_config.logging_to_stream and is_toplevel:
+        if self.settings.logging_to_stream and is_toplevel:
             # add colored stream handler
             format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
 
@@ -224,7 +224,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
             logger.addHandler(handler)
             self.log_handlers.append(handler)
 
-        if self.global_config.logging_to_file:
+        if self.settings.logging_to_file:
             # setup logging to local output_dir
             formatter = logging.Formatter(
                 "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
@@ -256,12 +256,9 @@ class Experiment(Annotatable, Generic[ConfigClass]):
                 level = floor(log10(i) / 2) + 1
                 suffix = "_" * level + str(i).zfill(2 * level)
 
-            path = (
-                self.global_config.base_output_dir
-                / self.global_config.output_dir_format.format(
-                    **self.metadata.__dict__,
-                    collision_suffix=suffix,
-                )
+            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
+                **self.metadata.__dict__,
+                collision_suffix=suffix,
             )
 
             if path in tried_paths:
@@ -275,7 +272,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
                 self.set_output_dir(path)
                 return path
             except FileExistsError:
-                if self.global_config.overwrite_existing:
+                if self.settings.overwrite_existing:
                     logger.warning(
                         "Path %s already exists. Replacing directory with new one.", str(path)
                     )
@@ -325,7 +322,7 @@ class Trial(Experiment[ConfigClass]):
             self._config = from_dict(
                 self.config_cls,
                 self.metadata.configuration,
-                strict=self.metadata.global_config.strict_mode,
+                strict=self.metadata.settings.strict_mode,
             )
 
         return self._config
@@ -335,7 +332,7 @@ class Trial(Experiment[ConfigClass]):
 
         if self.config_cls is not None:
             output_dir_type = config_output_dir_type(
-                self.config_cls, self.global_config.param_name_output_dir
+                self.config_cls, self.settings.param_name_output_dir
             )
 
             if output_dir_type is not None:
@@ -344,7 +341,7 @@ class Trial(Experiment[ConfigClass]):
                 if self._config is not None:
                     setattr(
                         self.config,
-                        self.global_config.param_name_output_dir,
+                        self.settings.param_name_output_dir,
                         output_dir_type(path),
                     )
 
@@ -593,7 +590,7 @@ class Series(Experiment[ConfigClass]):
         if not self.is_singular:
             for i in self.get_effective_indices(include_skipped=include_skipped):
                 trial = self.trials[i - 1]
-                if self.global_config.zero_pad_trial_output_dir:
+                if self.settings.zero_pad_trial_output_dir:
                     trial_subdir = str(i).zfill(floor(log10(len(self))) + 1)
                 else:
                     trial_subdir = str(i)

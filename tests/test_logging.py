@@ -9,7 +9,7 @@ from cordage import Series
 
 
 @pytest.mark.timeout(1)
-def test_nested_trial_logging(global_config, capsys):
+def test_nested_trial_logging(settings, capsys):
     def foo(config: Config):  # noqa: ARG001
         log = logging.getLogger("test-logger")
 
@@ -20,13 +20,13 @@ def test_nested_trial_logging(global_config, capsys):
 
         log.warning("before_inner_trial")
 
-        inner_trial = cordage.run(foo, args=[], global_config=global_config)
+        inner_trial = cordage.run(foo, args=[], settings=settings)
 
         log.warning("after_inner_trial")
 
         assert inner_trial.parent_dir == cordage_trial.output_dir
 
-    cordage.run(bar, args=[], global_config=global_config)
+    cordage.run(bar, args=[], settings=settings)
 
     captured = capsys.readouterr()
 
@@ -37,7 +37,7 @@ def test_nested_trial_logging(global_config, capsys):
 
 
 @pytest.mark.timeout(1)
-def test_nested_series_logging(global_config, capsys, resources_path):
+def test_nested_series_logging(settings, capsys, resources_path):
     def foo(config: Config):
         log = logging.getLogger("test-logger")
 
@@ -49,7 +49,7 @@ def test_nested_series_logging(global_config, capsys, resources_path):
         log.warning("before_inner_trial")
 
         inner_series = cordage.run(
-            foo, args=[str(resources_path / "series_simple.yaml")], global_config=global_config
+            foo, args=[str(resources_path / "series_simple.yaml")], settings=settings
         )
 
         log.warning("after_inner_trial")
@@ -58,7 +58,7 @@ def test_nested_series_logging(global_config, capsys, resources_path):
         for trial in cast(Series, inner_series):
             assert trial.parent_dir == inner_series.output_dir
 
-    cordage.run(bar, args=[], global_config=global_config)
+    cordage.run(bar, args=[], settings=settings)
 
     captured = capsys.readouterr()
 

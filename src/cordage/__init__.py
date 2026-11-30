@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from cordage import exceptions
 from cordage.context import FunctionContext, experiment_stack
 from cordage.experiment import Experiment, Series, Trial
-from cordage.global_config import GlobalConfig
 from cordage.metadata import Metadata
+from cordage.settings import Settings
 from cordage.type_defs import Status
 
 if TYPE_CHECKING:
@@ -24,23 +24,23 @@ def run(
     *,
     description: str | None = None,
     config_cls: type["DataclassInstance"] | None = None,
-    global_config: PathLike | dict | GlobalConfig | None = None,
+    settings: PathLike | dict | Settings | None = None,
     **kw,
 ) -> Experiment:
     try:
-        _global_config = replace(experiment_stack.derive_global_config(global_config), **kw)
+        _settings = replace(experiment_stack.derive_settings(settings), **kw)
 
         context = FunctionContext(
             func,
             description=description,
             config_cls=config_cls,
-            global_config=_global_config,
+            settings=_settings,
         )
         experiment = context.parse_args(args)
         context.execute(experiment)
         return experiment
     except exceptions.CordageError as e:
-        if _global_config.catch_exception:
+        if _settings.catch_exception:
             logger.critical(str(e))
             sys.exit(1)
         else:
@@ -50,9 +50,9 @@ def run(
 __all__ = [
     "Experiment",
     "FunctionContext",
-    "GlobalConfig",
     "Metadata",
     "Series",
+    "Settings",
     "Status",
     "Trial",
     "exceptions",

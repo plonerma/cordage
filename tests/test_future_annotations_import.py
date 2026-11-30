@@ -12,7 +12,7 @@ class ModuleLevelConfig:
     name: str = "foo"
 
 
-def test_future_annotations_import(global_config):
+def test_future_annotations_import(settings):
     def run(config: ModuleLevelConfig):
         assert config.name == "bar"
 
@@ -20,12 +20,12 @@ def test_future_annotations_import(global_config):
         run,
         ["--name", "bar"],
         config_only=True,
-        global_config=global_config,
+        settings=settings,
     )
 
 
 @pytest.mark.skip
-def test_future_annotations_import_hidden_config(global_config):
+def test_future_annotations_import_hidden_config(settings):
     """This test case would fail due to cordage being unable to recover
     HiddenConfig: It's a string due `from __future__ import annotations`
     and not in the module since it's defined only within the function.
@@ -42,5 +42,5 @@ def test_future_annotations_import_hidden_config(global_config):
         run,
         ["--name", "bar"],
         config_only=True,
-        global_config=global_config,
+        settings=settings,
     )

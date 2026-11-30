@@ -8,7 +8,7 @@ import cordage
 log = logging.getLogger(__name__)
 
 
-def test_exception_logging(global_config):
+def test_exception_logging(settings):
     """If an (uncaught) exception is thrown in the experiment, it should
     be logged and noted in the metadata."""
 
@@ -19,7 +19,7 @@ def test_exception_logging(global_config):
         msg = "Exception42"
         raise SomeSpecificError(msg)
 
-    context = cordage.FunctionContext(func, global_config=global_config)
+    context = cordage.FunctionContext(func, settings=settings)
     trial = context.parse_args([])
 
     with pytest.raises(SomeSpecificError):
@@ -56,11 +56,11 @@ def test_function_without_config_parameter():
     assert "Callable must accept config" in str(e_info.value)
 
 
-def test_function_invalid_object_to_execute(global_config):
+def test_function_invalid_object_to_execute(settings):
     def func(config: Config):
         pass
 
-    context = cordage.FunctionContext(func, global_config=global_config)
+    context = cordage.FunctionContext(func, settings=settings)
 
     with pytest.raises(TypeError) as e_info:
         context.execute(object())  # type: ignore
@@ -68,15 +68,15 @@ def test_function_invalid_object_to_execute(global_config):
     assert "Passed object must be Trial or Series" in str(e_info.value)
 
 
-def test_multiple_runtime_exceptions(global_config):
+def test_multiple_runtime_exceptions(settings):
     metadata: cordage.Metadata = cordage.Metadata(
-        function="no_function", global_config=global_config, configuration={}
+        function="no_function", settings=settings, configuration={}
     )
 
     with pytest.raises(TypeError):
-        exp = cordage.Experiment(metadata, global_config=global_config)
+        exp = cordage.Experiment(metadata, settings=settings)
 
-    exp = cordage.Experiment(function="no_function", global_config=global_config, configuration={})
+    exp = cordage.Experiment(function="no_function", settings=settings, configuration={})
 
     with pytest.raises(RuntimeError):
         log.info(str(exp.output_dir))

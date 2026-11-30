@@ -9,27 +9,27 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 import cordage
-from cordage import GlobalConfig
+from cordage import Settings
 from cordage.utils.serialization import to_dict
 
 
-def test_global_config(global_config: "DataclassInstance"):
-    assert dataclasses.is_dataclass(global_config)
+def test_settings(settings: "DataclassInstance"):
+    assert dataclasses.is_dataclass(settings)
 
-    json.dumps(to_dict(global_config))
+    json.dumps(to_dict(settings))
 
 
-def test_format_string_validation(global_config):
+def test_format_string_validation(settings):
     # This should be valid
-    _ = GlobalConfig()
+    _ = Settings()
 
     with pytest.raises(KeyError):
-        _ = dataclasses.replace(global_config, output_dir_format="{non_existing_field}")
+        _ = dataclasses.replace(settings, output_dir_format="{non_existing_field}")
 
-    _ = dataclasses.replace(global_config, output_dir_format="{collision_suffix}")
+    _ = dataclasses.replace(settings, output_dir_format="{collision_suffix}")
 
     with pytest.raises(ValueError):
-        _ = dataclasses.replace(global_config, output_dir_format="{function:%Y}")
+        _ = dataclasses.replace(settings, output_dir_format="{function:%Y}")
 
 
 @dataclasses.dataclass
@@ -51,17 +51,15 @@ def _metadata(run_dir: Path) -> dict:
         return json.load(f)
 
 
-def test_nested_run_inherits_outer_global_config(global_config):
-    global_config = dataclasses.replace(
-        global_config, output_dir_format="parent{collision_suffix}"
-    )
+def test_nested_run_inherits_outer_settings(settings):
+    settings = dataclasses.replace(settings, output_dir_format="parent{collision_suffix}")
 
     def outer_func(config: OuterConfig):
         inner = cordage.run(nested_func, args=["--value", "1"])
         return {"inner_dir": str(inner.output_dir), "value": config.value}
 
     outer = cordage.run(
-        outer_func, args=["--value", "1"], config_cls=OuterConfig, global_config=global_config
+        outer_func, args=["--value", "1"], config_cls=OuterConfig, settings=settings
     )
 
     inner_dir = Path(outer.result["inner_dir"])
@@ -69,22 +67,17 @@ def test_nested_run_inherits_outer_global_config(global_config):
     outer_meta = _metadata(outer.output_dir)
     inner_meta = _metadata(inner_dir)
 
-    assert inner_meta["global_config"]["base_output_dir"] == str(global_config.base_output_dir)
-    assert (
-        inner_meta["global_config"]["base_output_dir"]
-        == outer_meta["global_config"]["base_output_dir"]
-    )
-    assert inner_dir.parent == global_config.base_output_dir
+    assert inner_meta["settings"]["base_output_dir"] == str(settings.base_output_dir)
+    assert inner_meta["settings"]["base_output_dir"] == outer_meta["settings"]["base_output_dir"]
+    assert inner_dir.parent == settings.base_output_dir
     assert inner_meta["parent_dir"] == str(outer.output_dir)  # already works today
 
 
-def test_explicit_nested_global_config_still_wins(global_config, tmp_path):
-    global_config = dataclasses.replace(
-        global_config, output_dir_format="parent{collision_suffix}"
-    )
+def test_explicit_nested_settings_still_wins(settings, tmp_path):
+    settings = dataclasses.replace(settings, output_dir_format="parent{collision_suffix}")
 
     other = dataclasses.replace(
-        cordage.GlobalConfig(),
+        cordage.Settings(),
         base_output_dir=tmp_path / "other-base",
         output_dir_format="explicit{collision_suffix}",
     )
@@ -93,7 +86,7 @@ def test_explicit_nested_global_config_still_wins(global_config, tmp_path):
         inner = cordage.run(
             nested_func,
             args=["--value", "1"],
-            global_config=other,
+            settings=other,
         )
         return {"inner_dir": str(inner.output_dir), "value": config.value}
 
@@ -101,7 +94,7 @@ def test_explicit_nested_global_config_still_wins(global_config, tmp_path):
         outer_with_explicit,
         args=["--value", "1"],
         config_cls=OuterConfig,
-        global_config=global_config,
+        settings=settings,
     )
     inner_meta = _metadata(Path(outer.result["inner_dir"]))
-    assert inner_meta["global_config"]["base_output_dir"] == str(other.base_output_dir)
+    assert inner_meta["settings"]["base_output_dir"] == str(other.base_output_dir)

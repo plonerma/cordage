@@ -54,7 +54,7 @@ def test_value_casting(tmp_path):
     assert loaded.data["pi"] == 3.14
 
 
-def test_nested_value_retrieval(global_config):
+def test_nested_value_retrieval(settings):
     def func(config: NestedConfig):
         assert get_nested_field(config, "alpha.a") == 42
 
@@ -62,4 +62,4 @@ def test_nested_value_retrieval(global_config):
 
         assert get_nested_field(config, "alpha.a") == 123
 
-    cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], global_config=global_config)
+    cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], settings=settings)

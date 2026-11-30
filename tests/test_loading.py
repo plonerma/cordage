@@ -9,11 +9,11 @@ from cordage.utils.log import logger
 
 
 @pytest.mark.timeout(1)
-def test_metadata_loading_config_class_casting(global_config):
+def test_metadata_loading_config_class_casting(settings):
     def func(config: SimpleConfig):
         pass
 
-    trial = cordage.run(func, args=["--a", "1", "--b", "2"], global_config=global_config)
+    trial = cordage.run(func, args=["--a", "1", "--b", "2"], settings=settings)
 
     metadata_path = trial.output_dir / "cordage.json"
 
@@ -36,7 +36,7 @@ def test_metadata_loading_config_class_casting(global_config):
     assert experiment.config.b == "2"
 
 
-def test_trial_series_loading(global_config, resources_path, capsys):
+def test_trial_series_loading(settings, resources_path, capsys):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.add_tag(config.alpha.b)
 
@@ -44,9 +44,9 @@ def test_trial_series_loading(global_config, resources_path, capsys):
 
     config_file = resources_path / "series_list.yml"
 
-    cordage.run(func, args=[str(config_file)], global_config=global_config)
+    cordage.run(func, args=[str(config_file)], settings=settings)
 
-    series = Experiment.all_from_path(global_config.base_output_dir)[0]
+    series = Experiment.all_from_path(settings.base_output_dir)[0]
 
     assert isinstance(series, Series)
 
@@ -95,7 +95,7 @@ def test_trial_series_loading(global_config, resources_path, capsys):
                     assert not any(expected_log_partial in line for line in log_lines)
 
 
-def test_trial_series_loading_with_config_class(global_config, resources_path):
+def test_trial_series_loading_with_config_class(settings, resources_path):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.add_tag(config.alpha.b)
 
@@ -103,7 +103,7 @@ def test_trial_series_loading_with_config_class(global_config, resources_path):
 
     config_file = resources_path / "series_list.yml"
 
-    series = cordage.run(func, args=[str(config_file)], global_config=global_config)
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
 
     output_dir = series.output_dir
 

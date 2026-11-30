@@ -7,11 +7,11 @@ import cordage
 from cordage import Experiment
 
 
-def test_dict_return_value(global_config):
+def test_dict_return_value(settings):
     def func(config: Config, cordage_trial):  # noqa: ARG001
         return {"a": 1, "b": "string", "c": Path(".")}
 
-    trial = cordage.run(func, args=[], global_config=global_config)
+    trial = cordage.run(func, args=[], settings=settings)
 
     metadata_path = trial.output_dir / "cordage.json"
 
@@ -32,11 +32,11 @@ def test_dict_return_value(global_config):
     assert return_value["c"] == "."
 
 
-def test_path_return_value(global_config):
+def test_path_return_value(settings):
     def func(config: Config, cordage_trial):  # noqa: ARG001
         return {"a": 1, "b": "string", "c": Path(".")}
 
-    trial = cordage.run(func, args=[], global_config=global_config)
+    trial = cordage.run(func, args=[], settings=settings)
 
     metadata_path = trial.output_dir / "cordage.json"
 
@@ -57,13 +57,13 @@ def test_path_return_value(global_config):
     assert return_value["c"] == "."
 
 
-def test_float_return_value(global_config):
+def test_float_return_value(settings):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial, trial_store=trial_store):  # noqa: ARG001
         return 0.0
 
-    trial = cordage.run(func, args=[], global_config=global_config)
+    trial = cordage.run(func, args=[], settings=settings)
 
     metadata_path = trial.output_dir / "cordage.json"
 
@@ -76,14 +76,14 @@ def test_float_return_value(global_config):
     assert metadata.result == 0.0
 
 
-def test_unserializable_return_value(global_config, capsys):
+def test_unserializable_return_value(settings, capsys):
     class SomeObject:
         pass
 
     def func(config: Config, cordage_trial):  # noqa: ARG001
         return SomeObject()
 
-    trial = cordage.run(func, args=[], global_config=global_config)
+    trial = cordage.run(func, args=[], settings=settings)
 
     captured = capsys.readouterr()
 

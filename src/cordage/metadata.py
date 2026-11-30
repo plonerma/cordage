@@ -8,7 +8,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
-from cordage.global_config import GlobalConfig
+from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.log import logger
 from cordage.utils.serialization import (
@@ -21,7 +21,7 @@ from cordage.utils.serialization import (
 class Metadata:
     function: str
 
-    global_config: GlobalConfig
+    settings: Settings
 
     configuration: dict[str, Any]
 
@@ -63,26 +63,26 @@ class MetadataStore:
         self,
         metadata: Metadata | None = None,
         /,
-        global_config: GlobalConfig | None = None,
+        settings: Settings | None = None,
         **kw,
     ):
         self.metadata: Metadata
 
         if metadata is not None:
-            if global_config is not None or len(kw) > 0:
+            if settings is not None or len(kw) > 0:
                 msg = "Using the `metadata` argument is incompatible with using other arguments."
                 raise TypeError(msg)
             else:
                 self.metadata = metadata
         else:
-            if global_config is None:
-                global_config = GlobalConfig()
+            if settings is None:
+                settings = Settings()
 
-            self.metadata = Metadata(global_config=global_config, **kw)
+            self.metadata = Metadata(settings=settings, **kw)
 
     @property
-    def global_config(self) -> GlobalConfig:
-        return self.metadata.global_config
+    def settings(self) -> Settings:
+        return self.metadata.settings
 
     @property
     def output_dir(self) -> Path:
@@ -120,7 +120,7 @@ class MetadataStore:
             path = path / "cordage.json"
 
         with path.open("r", encoding="utf-8") as fp:
-            metadata_dict = GlobalConfig._convert_old_to_new(json.load(fp))
+            metadata_dict = json.load(fp)
             metadata = Metadata.from_dict(metadata_dict)
 
         if metadata.output_dir != path.parent:

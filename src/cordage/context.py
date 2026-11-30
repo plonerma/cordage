@@ -23,7 +23,7 @@ from docstring_parser import parse as parse_docstring
 
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
-from cordage.global_config import GlobalConfig
+from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.fileio import read_dict_from_file
@@ -114,19 +114,19 @@ class ExperimentStack(metaclass=Singleton):
             finally:
                 self.pop()
 
-    def derive_global_config(
+    def derive_settings(
         self,
-        global_config: PathLike | dict | GlobalConfig | None = None,
-    ) -> GlobalConfig:
-        if global_config is None:
-            # Use parents global_config (if it exists)
+        settings: PathLike | dict | Settings | None = None,
+    ) -> Settings:
+        if settings is None:
+            # Use parents settings (if it exists)
             parent = self.peek()
             if parent is None:
-                return GlobalConfig.resolve(None)
+                return Settings.resolve(None)
             else:
-                return parent.global_config
+                return parent.settings
         else:
-            return GlobalConfig.resolve(global_config)
+            return Settings.resolve(settings)
 
 
 experiment_stack: ExperimentStack = ExperimentStack()
@@ -141,7 +141,7 @@ class FunctionContext:
     - call the function for each trial in a series.
     """
 
-    global_config: GlobalConfig
+    settings: Settings
     main_config_cls: type["DataclassInstance"]
 
     usage_str: str = "%(prog)s [-h] [config_file] <configuration options to overwrite>"
@@ -149,11 +149,11 @@ class FunctionContext:
     def __init__(
         self,
         func: Callable,  # expects a dataclass
-        global_config: GlobalConfig,
+        settings: Settings,
         description: str | None = None,
         config_cls: type[ConfigClass] | None = None,
     ):
-        self.global_config = global_config
+        self.settings = settings
         self.set_function(func)
         self.set_config_cls(config_cls)
         self.set_description(description)
@@ -172,13 +172,13 @@ class FunctionContext:
     def set_config_cls(self, config_cls: type["DataclassInstance"] | None = None):
         # derive configuration class
         if config_cls is None:
-            config_cls = self.func_hints.get(self.global_config.param_name_config)
+            config_cls = self.func_hints.get(self.settings.param_name_config)
 
         if not dataclasses.is_dataclass(config_cls):
             msg = (
                 "Configuration class could not be derived: Either pass a configuration dataclass "
                 "via `config_cls` or annotate the configuration parameter "
-                f"`{self.global_config.param_name_config}` with a dataclass (got: {config_cls!r})."
+                f"`{self.settings.param_name_config}` with a dataclass (got: {config_cls!r})."
             )
             raise TypeError(msg)
 
@@ -206,11 +206,8 @@ class FunctionContext:
         self._func_hints = resolve_type_annotations(func)
         self._func_name = getattr(self.func, "__name__", "unnamed-function")
 
-        if self.global_config.param_name_config not in self.func_parameters:
-            msg = (
-                "Callable must accept config argument (as "
-                f"`{self.global_config.param_name_config}`)."
-            )
+        if self.settings.param_name_config not in self.func_parameters:
+            msg = f"Callable must accept config argument (as `{self.settings.param_name_config}`)."
             raise TypeError(msg)
 
     def construct_argument_parser(self):
@@ -237,16 +234,16 @@ class FunctionContext:
             type=match_trial_range,
             help="Execute only the specified trials.",
             default=MISSING,
-            dest=self.global_config._trial_indices_key,
+            dest=self.settings._trial_indices_key,
         )
 
-        if not self.global_config.config_only:
+        if not self.settings.config_only:
             self.argument_parser.add_argument(
                 "--cordage-comment",
                 type=str,
                 help="Add a comment to the annotation of this series.",
                 default=MISSING,
-                dest=self.global_config._experiment_comment_key,
+                dest=self.settings._experiment_comment_key,
                 metavar="COMMENT",
             )
 
@@ -255,7 +252,7 @@ class FunctionContext:
                 type=Path,
                 help="Path to use as the output directory.",
                 default=MISSING,
-                dest=self.global_config._output_dir_key,
+                dest=self.settings._output_dir_key,
                 metavar="PATH",
             )
 
@@ -425,7 +422,7 @@ class FunctionContext:
             if not field.init:
                 continue
 
-            if prefix is None and field.name == self.global_config.param_name_output_dir:
+            if prefix is None and field.name == self.settings.param_name_output_dir:
                 continue
 
             # Set prefixed argument name
@@ -466,19 +463,19 @@ class FunctionContext:
                 "Cordage currently does not support positional only parameters."
             )
 
-            if name == self.global_config.param_name_config:
+            if name == self.settings.param_name_config:
                 # pass the configuration
                 func_kw[name] = trial.config
 
-            elif not self.global_config.config_only:
-                if name == self.global_config.param_name_output_dir:
+            elif not self.settings.config_only:
+                if name == self.settings.param_name_output_dir:
                     # pass path to output directory
                     if self.func_hints.get(name) is str:
                         func_kw[name] = str(trial.output_dir)
                     else:
                         func_kw[name] = trial.output_dir
 
-                elif name == self.global_config.param_name_trial_object:
+                elif name == self.settings.param_name_trial_object:
                     # pass trial object
                     func_kw[name] = trial
 
@@ -521,11 +518,9 @@ class FunctionContext:
 
         series_kw = {}
 
-        if not self.global_config.config_only:
-            cli_series_comment = argument_data.pop(
-                self.global_config._experiment_comment_key, None
-            )
-            series_kw["output_dir"] = argument_data.pop(self.global_config._output_dir_key, None)
+        if not self.settings.config_only:
+            cli_series_comment = argument_data.pop(self.settings._experiment_comment_key, None)
+            series_kw["output_dir"] = argument_data.pop(self.settings._output_dir_key, None)
 
         config_path = argument_data.pop(".", None)
 
@@ -537,25 +532,23 @@ class FunctionContext:
 
             new_conf_data = nest_items(new_conf_data.items())
 
-            series_spec = new_conf_data.pop(self.global_config._series_spec_key, None)
+            series_spec = new_conf_data.pop(self.settings._series_spec_key, None)
 
             nested_update(new_conf_data, argument_data)
 
             argument_data = new_conf_data
 
-            if not self.global_config.config_only:
+            if not self.settings.config_only:
                 # another series comment might be given via the config
                 # file; in this case, the two comments are combined
-                conf_file_comment = argument_data.pop(
-                    self.global_config._experiment_comment_key, None
-                )
+                conf_file_comment = argument_data.pop(self.settings._experiment_comment_key, None)
         else:
             series_spec = None
 
         # series skip might be given via the command line
         # ("--series-skip <n>") or a config file "__series-skip__"
         trial_indices: TrialIndices | None = argument_data.pop(
-            self.global_config._trial_indices_key, None
+            self.settings._trial_indices_key, None
         )
         base_config: dict[str, Any] | None = argument_data
         config_cls = self.main_config_cls
@@ -566,13 +559,13 @@ class FunctionContext:
             base_config=base_config,
             config_cls=config_cls,
             function=self.func_name,
-            global_config=self.global_config,
+            settings=self.settings,
             status=Status.PENDING,
             additional_info={"description": self.description, "parsed_arguments": args},
             **series_kw,
         )
 
-        if not self.global_config.config_only:
+        if not self.settings.config_only:
             if cli_series_comment is not None and conf_file_comment is not None:
                 series.comment = conf_file_comment + "\n\n" + cli_series_comment
             else:
@@ -601,7 +594,7 @@ class FunctionContext:
             trial: Trial = Trial(
                 function=self.func_name,
                 config=config,
-                global_config=self.global_config,
+                settings=self.settings,
                 additional_info={"description": self.description},
             )
 
@@ -615,7 +608,7 @@ class FunctionContext:
             series: Series = Series(
                 function=self.func_name,
                 base_config=base_config,
-                global_config=self.global_config,
+                settings=self.settings,
                 series_spec=series_spec,
                 trial_indices=trial_indices,
                 additional_info={"description": self.description},
@@ -636,7 +629,7 @@ class FunctionContext:
         with (
             # only use stack if full feature-set is used
             experiment_stack.with_experiment_on_stack(experiment)
-            if not self.global_config.config_only
+            if not self.settings.config_only
             else nullcontext()
         ):
             if isinstance(experiment, Trial):
