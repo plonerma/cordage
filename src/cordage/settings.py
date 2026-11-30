@@ -4,9 +4,28 @@ from os import PathLike
 from pathlib import Path
 from typing import ClassVar, Union
 
+from cordage.run_stack import current_experiment
 from cordage.utils.log import logger
 from cordage.utils.serialization import from_dict as config_from_dict
 from cordage.utils.serialization import from_file as config_from_file
+
+
+def resolve_settings(settings: "Settings | PathLike | dict | str | None") -> "Settings":
+    """Resolve the effective settings.
+
+    Explicitly passed settings win; otherwise the settings of the
+    currently running experiment are inherited (nested runs);
+    otherwise the defaults (and the project-specific configuration
+    file, if present) are used.
+    """
+    if settings is not None:
+        return Settings.resolve(settings)
+
+    current = current_experiment()
+    if current is not None:
+        return current.metadata.settings
+
+    return Settings.resolve(None)
 
 
 @dataclass

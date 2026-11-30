@@ -3,16 +3,14 @@ import dataclasses
 import inspect
 import sys
 from collections.abc import Callable, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from enum import Enum
 from itertools import chain
-from os import PathLike
 from pathlib import Path
 from types import UnionType
 from typing import (
     TYPE_CHECKING,
     Any,
-    ClassVar,
     Literal,
     Union,
     get_args,
@@ -23,6 +21,7 @@ from docstring_parser import parse as parse_docstring
 
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
+from cordage.run_stack import track_experiment
 from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
 from cordage.type_defs import ConfigClass, Status, TrialIndices
@@ -44,92 +43,6 @@ MISSING = MissingType()
 
 
 SUPPORTED_PRIMITIVES = (int, bool, str, float, Path)
-
-
-class Singleton(type):
-    _instances: ClassVar[dict[type, Any]] = {}
-
-    def __call__(cls, *args, **kwargs):
-        if cls not in cls._instances:
-            cls._instances[cls] = super().__call__(*args, **kwargs)
-        return cls._instances[cls]
-
-
-class ExperimentStack(metaclass=Singleton):
-    """Represents the stack of currently running experiments.
-
-    This class is used internally, to determine whether an experiment
-    was started from within another.
-    """
-
-    def __init__(self):
-        self.running: list[Experiment] = []
-
-    def push(self, experiment: Experiment):
-        """Push a new experiment on the stack."""
-        self.running.append(experiment)
-
-    def pop(self) -> Experiment:
-        """Pop the currently running experiment from the stack."""
-        return self.running.pop()
-
-    def peek(self) -> Experiment | None:
-        """Get the currently active experiment from the stack.
-
-        If the stack is empty, None is returned.
-        """
-        if len(self.running) > 0:
-            return self.running[-1]
-        else:
-            return None
-
-    def peek_dir(self) -> Path | None:
-        """Get the output_dir of the currently running experiment.
-
-        If the stack is empty, None is returned.
-        """
-        if len(self.running) > 0:
-            return self.running[-1].output_dir
-        else:
-            return None
-
-    def __len__(self):
-        return len(self.running)
-
-    @contextmanager
-    def with_experiment_on_stack(self, experiment: Experiment):
-        """Put a new experiment on the stack and set its `parent_dir`.
-
-        The `parent_dir` will then point to the experiment which was
-        running so far (i.e. the outer experiment)."""
-        if self.peek() == experiment:
-            yield experiment
-
-        else:
-            experiment.metadata.parent_dir = self.peek_dir()
-            self.push(experiment)
-            try:
-                with experiment:
-                    yield experiment
-            finally:
-                self.pop()
-
-    def derive_settings(
-        self,
-        settings: PathLike | dict | Settings | None = None,
-    ) -> Settings:
-        if settings is None:
-            # Use parents settings (if it exists)
-            parent = self.peek()
-            if parent is None:
-                return Settings.resolve(None)
-            else:
-                return parent.settings
-        else:
-            return Settings.resolve(settings)
-
-
-experiment_stack: ExperimentStack = ExperimentStack()
 
 
 class FunctionContext:
@@ -628,9 +541,7 @@ class FunctionContext:
 
         with (
             # only use stack if full feature-set is used
-            experiment_stack.with_experiment_on_stack(experiment)
-            if not self.settings.config_only
-            else nullcontext()
+            track_experiment(experiment) if not self.settings.config_only else nullcontext()
         ):
             if isinstance(experiment, Trial):
                 # execute function with the constructed keyword

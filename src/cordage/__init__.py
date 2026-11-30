@@ -6,10 +6,10 @@ from os import PathLike
 from typing import TYPE_CHECKING
 
 from cordage import exceptions
-from cordage.context import FunctionContext, experiment_stack
+from cordage.context import FunctionContext
 from cordage.experiment import Experiment, Series, Trial
 from cordage.metadata import Metadata
-from cordage.settings import Settings
+from cordage.settings import Settings, resolve_settings
 from cordage.type_defs import Status
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ def run(
     **kw,
 ) -> Experiment:
     try:
-        _settings = replace(experiment_stack.derive_settings(settings), **kw)
+        _settings = replace(resolve_settings(settings), **kw)
 
         context = FunctionContext(
             func,
