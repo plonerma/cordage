@@ -5,13 +5,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from cordage.exceptions import CordageError
+from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.serialization import (
     from_dict,
     to_dict,
 )
+
+MANIFEST_VERSION = 1
 
 
 @dataclass
@@ -21,6 +23,8 @@ class Manifest:
     settings: Settings
 
     configuration: dict[str, Any]
+
+    manifest_version: int = MANIFEST_VERSION
 
     output_dir: Path | None = None
     status: Status = Status.UNKNOWN
@@ -54,4 +58,20 @@ class Manifest:
 
     @classmethod
     def from_dict(cls, data: Mapping) -> "Manifest":
+        version = data.get("manifest_version")
+        if version is None:
+            msg = (
+                "Manifest has no `manifest_version` field. It was likely "
+                "written by an older cordage and is not supported by this version."
+            )
+            raise DecodingError(msg)
+        if type(version) is not int:
+            msg = f"Manifest has an invalid `manifest_version`: {version!r} (expected an integer)."
+            raise DecodingError(msg)
+        if version != MANIFEST_VERSION:
+            msg = (
+                f"Unsupported `manifest_version` {version} "
+                f"(this cordage supports {MANIFEST_VERSION})."
+            )
+            raise DecodingError(msg)
         return from_dict(cls, data)

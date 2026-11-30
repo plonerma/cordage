@@ -13,7 +13,7 @@ from cordage.exceptions import CordageError, DecodingError
 
 
 def get_loader(extension: str) -> Callable:
-    """Load module for reading a file with the given extension."""
+    """Return the loader for the given extension."""
 
     msg = f"Unrecognized file format: '.{extension}' (supported are .toml, .yaml, and .json)."
     if extension == "toml":
@@ -61,7 +61,7 @@ def read_dict_from_file(path: PathLike) -> dict[str, Any]:
 
 
 def get_writer(extension: str) -> Callable:
-    """Load module for reading a file with the given extension."""
+    """Return the writer for the given extension."""
 
     msg = f"Unrecognized file format: '.{extension}' (supported are .toml, .yaml, and .json)."
     if extension == "toml":
@@ -71,17 +71,22 @@ def get_writer(extension: str) -> Callable:
     elif extension == "json":
         return json.dump
     else:
-        raise RuntimeError(msg)
+        raise CordageError(msg)
 
 
 def write_dict_to_file(path: PathLike, data: Mapping[str, Any]) -> None:
     """Write dictionary to toml, yaml, or json file.
 
-    The file-type is inferred from the file extension.
+    The file-type is inferred from the file extension. Raises
+    ``CordageError`` for unsupported formats and I/O failures.
     """
     extension = Path(path).suffix[1:]
 
     writer = get_writer(extension)
 
-    with open(path, "w", encoding="utf-8") as conf_file:
-        writer(data, conf_file)
+    try:
+        with open(path, "w", encoding="utf-8") as conf_file:
+            writer(data, conf_file)
+    except OSError as e:
+        msg = f"Cannot write {path}: {e.strerror or e}"
+        raise CordageError(msg) from e

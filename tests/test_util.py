@@ -29,7 +29,7 @@ def test_unknown_extensions(tmp_path):
 
     path = tmp_path / "data.unknown"
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(cordage.exceptions.CordageError):
         to_file(config, path)
 
     with pytest.raises(cordage.exceptions.DecodingError):
@@ -63,3 +63,10 @@ def test_nested_value_retrieval(settings):
         assert get_nested_field(config, "alpha.a") == 123
 
     cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], settings=settings)
+
+
+def test_write_to_directory_raises_cordage_error(tmp_path):
+    config = Config(a=10, b="20")
+
+    with pytest.raises(cordage.exceptions.CordageError):
+        to_file(config, tmp_path)

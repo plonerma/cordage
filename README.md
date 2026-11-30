@@ -81,6 +81,15 @@ configuration and creates an output directory (if the function accepts `output_d
 See the examples in the examples directory for more details.
 
 
+## The manifest file
+
+Each experiment writes a `cordage.json` into its output directory. It records the
+function, the resolved configuration, the settings used, status, timing, and the
+result — everything needed to reproduce and inspect a run.
+Loading a manifest written by another cordage version is rejected by design:
+manifests carry a `manifest_version` field, and this cordage reads exactly
+version `1`. There is no migration machinery; old manifests are unsupported.
+
 ## Features
 
 The main purpose of cordage is to manage configurations to make configuring reproducible experiments easy.
