@@ -96,6 +96,6 @@ def test_unserializable_return_value(settings, capsys):
 
     assert manifest.result is None
 
-    pattern = r"^.+WARNING.+Cannot serialize .+SomeObject object"
+    pattern = r"WARNING.+Cannot serialize .+SomeObject object"
 
-    assert re.search(pattern, captured.err) is not None
+    assert re.search(pattern, captured.err, re.MULTILINE) is not None

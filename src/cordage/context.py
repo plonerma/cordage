@@ -3,7 +3,6 @@ import dataclasses
 import inspect
 import sys
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext
 from enum import Enum
 from itertools import chain
 from pathlib import Path
@@ -21,7 +20,7 @@ from docstring_parser import parse as parse_docstring
 
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
-from cordage.run_stack import track_experiment
+from cordage.runner import execute as run_experiment
 from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
 from cordage.type_defs import ConfigClass, Status, TrialIndices
@@ -365,35 +364,6 @@ class FunctionContext:
     def remove_missing_values(self, data: Mapping) -> dict[str, Any]:
         return {k: v for k, v in data.items() if v is not MISSING}
 
-    def construct_func_kwargs(self, trial: Trial):
-        # construct arguments for the passed callable
-        func_kw: dict[str, Any] = {}
-
-        # check if any other parameters are expected which can be
-        # resolved
-        for name, param in self.func_parameters.items():
-            assert param.kind != param.POSITIONAL_ONLY, (
-                "Cordage currently does not support positional only parameters."
-            )
-
-            if name == self.settings.param_name_config:
-                # pass the configuration
-                func_kw[name] = trial.config
-
-            elif not self.settings.config_only:
-                if name == self.settings.param_name_output_dir:
-                    # pass path to output directory
-                    if self.func_hints.get(name) is str:
-                        func_kw[name] = str(trial.output_dir)
-                    else:
-                        func_kw[name] = trial.output_dir
-
-                elif name == self.settings.param_name_trial_object:
-                    # pass trial object
-                    func_kw[name] = trial
-
-        return func_kw
-
     def parse_args(self, args: list[str] | None = None) -> Experiment:
         """Parse the command line arguments.
 
@@ -535,19 +505,10 @@ class FunctionContext:
         The function of this `FunctionContext` is called with the
         configuration given by the experiment.
         """
-        if not isinstance(experiment, Trial | Series):
-            msg = "Passed object must be Trial or Series"
-            raise TypeError(msg)
-
-        with (
-            # only use stack if full feature-set is used
-            track_experiment(experiment) if not self.settings.config_only else nullcontext()
-        ):
-            if isinstance(experiment, Trial):
-                # execute function with the constructed keyword
-                # arguments
-                func_kw = self.construct_func_kwargs(experiment)
-                experiment.manifest.result = self.func(**func_kw)
-            else:
-                for trial in experiment:
-                    self.execute(trial)
+        return run_experiment(
+            experiment,
+            self.func,
+            settings=self.settings,
+            func_parameters=self.func_parameters,
+            func_hints=self.func_hints,
+        )

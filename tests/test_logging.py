@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 from typing import cast
 
@@ -9,7 +10,7 @@ from cordage import Series
 
 
 @pytest.mark.timeout(1)
-def test_nested_trial_logging(settings, capsys):
+def test_nested_trial_logging(settings, caplog):
     def foo(config: Config):  # noqa: ARG001
         log = logging.getLogger("test-logger")
 
@@ -26,18 +27,17 @@ def test_nested_trial_logging(settings, capsys):
 
         assert inner_trial.parent_dir == cordage_trial.output_dir
 
-    cordage.run(bar, args=[], settings=settings)
+    with caplog.at_level(logging.WARNING):
+        cordage.run(bar, args=[], settings=settings)
 
-    captured = capsys.readouterr()
-
-    # 42 should appear exactly once in the resulting log output
-    assert captured.err.count("in_inner_trial") == 1
-    assert captured.err.find("before_inner_trial") < captured.err.find("in_inner_trial")
-    assert captured.err.find("in_inner_trial") < captured.err.find("after_inner_trial")
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages.count("in_inner_trial") == 1
+    assert messages.index("before_inner_trial") < messages.index("in_inner_trial")
+    assert messages.index("in_inner_trial") < messages.index("after_inner_trial")
 
 
 @pytest.mark.timeout(1)
-def test_nested_series_logging(settings, capsys, resources_path):
+def test_nested_series_logging(settings, caplog, resources_path):
     def foo(config: Config):
         log = logging.getLogger("test-logger")
 
@@ -58,13 +58,84 @@ def test_nested_series_logging(settings, capsys, resources_path):
         for trial in cast(Series, inner_series):
             assert trial.parent_dir == inner_series.output_dir
 
-    cordage.run(bar, args=[], settings=settings)
+    with caplog.at_level(logging.WARNING):
+        cordage.run(bar, args=[], settings=settings)
 
-    captured = capsys.readouterr()
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages.count("in_inner_trial_1") == 1
+    assert messages.count("in_inner_trial_2") == 1
+    assert messages.count("in_inner_trial_3") == 1
+    assert messages.index("before_inner_trial") < messages.index("in_inner_trial_1")
+    assert messages.index("in_inner_trial_1") < messages.index("in_inner_trial_2")
+    assert messages.index("in_inner_trial_2") < messages.index("in_inner_trial_3")
+    assert messages.index("in_inner_trial_3") < messages.index("after_inner_trial")
 
-    # 42 should appear exactly once in the resulting log output
-    assert captured.err.count("in_inner_trial") == 3
-    assert captured.err.find("before_inner_trial") < captured.err.find("inner_trial_1")
-    assert captured.err.find("in_inner_trial_1") < captured.err.find("in_inner_trial_2")
-    assert captured.err.find("in_inner_trial_2") < captured.err.find("in_inner_trial_3")
-    assert captured.err.find("in_inner_trial_3") < captured.err.find("after_inner_trial")
+
+def test_run_does_not_touch_root_logger(settings):
+    """A run must not attach handlers to the root logger."""
+    root = logging.getLogger()
+    before = list(root.handlers)
+
+    def func(config: Config):
+        pass
+
+    cordage.run(func, args=[], settings=settings)
+
+    assert list(root.handlers) == before
+
+
+def test_context_manager_returns_experiment(settings):
+    def func(config: Config):
+        pass
+
+    context = cordage.FunctionContext(func, settings=settings)
+    exp = context.parse_args([])
+
+    with exp as entered:
+        assert entered is exp
+
+
+def test_user_logs_written_to_experiment_log(settings):
+    def func(config: Config):  # noqa: ARG001
+        logging.getLogger("test-logger").warning("user_log_line")
+
+    exp = cordage.run(func, args=[], settings=settings)
+
+    log_text = (exp.output_dir / "cordage.log").read_text()
+    assert "user_log_line" in log_text
+
+
+def test_cordage_logs_written_to_experiment_log(settings):
+    def func(config: Config):
+        pass
+
+    exp = cordage.run(func, args=[], settings=settings)
+
+    log_text = (exp.output_dir / "cordage.log").read_text()
+    assert "started" in log_text
+
+
+def test_capture_user_logs_disabled(settings):
+    settings = dataclasses.replace(settings, capture_user_logs=False)
+
+    def func(config: Config):  # noqa: ARG001
+        logging.getLogger("test-logger").warning("user_log_line")
+
+    exp = cordage.run(func, args=[], settings=settings)
+
+    log_text = (exp.output_dir / "cordage.log").read_text()
+    assert "user_log_line" not in log_text
+    # cordage's own logs are still written
+    assert "started" in log_text
+
+
+def test_root_logger_unchanged_after_run(settings):
+    root = logging.getLogger()
+    before = list(root.handlers)
+
+    def func(config: Config):
+        pass
+
+    cordage.run(func, args=[], settings=settings)
+
+    assert list(root.handlers) == before

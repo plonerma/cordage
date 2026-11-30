@@ -56,6 +56,7 @@ class Settings:
     logging_to_stream: bool = True
     logging_to_file: bool = True
     logging_filename: str = "cordage.log"
+    capture_user_logs: bool = True
 
     # Determines the names of the parameters in the function to be
     # called by cordage.

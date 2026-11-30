@@ -18,14 +18,9 @@ from typing import (
 
 from dacite import DaciteError
 
-try:
-    import colorlog
-except ImportError:
-    colorlog = None
-
-
 from cordage.annotations import AnnotationsMixin
 from cordage.manifest import Manifest
+from cordage.runner import setup_logging, teardown_logging
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -64,7 +59,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             self.manifest = Manifest(**manifest_fields)
 
         self.config_cls: type[ConfigClass] | None = config_cls
-        self.log_handlers: list[logging.Handler] = []
+        self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
 
     @property
     def settings(self):
@@ -129,7 +124,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         self.create_output_dir()
         self.save_manifest()
         self.save_annotations()
-        self.setup_log()
+        setup_logging(self)
 
     def end(self, status: Status):
         """End the execution of an experiment.
@@ -140,7 +135,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         self.manifest.status = status
         self.save_manifest()
         self.save_annotations()
-        self.teardown_log()
+        teardown_logging(self)
 
     def handle_exception(self, exc_type, exc_value, traceback):
         traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
@@ -154,6 +149,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def __enter__(self):
         self.start()
         logger.info("%s '%s' started.", self.__class__.__name__, str(self.output_dir))
+        return self
 
     def __exit__(self, exc_type, exc_value, traceback):
         if exc_type is None:
@@ -250,53 +246,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
                 logger.warning("Couldn't load '%s': %s", str(path), str(exc))
 
         return sorted(experiments, key=lambda exp: exp.output_dir)
-
-    def setup_log(self):
-        logger = logging.getLogger()
-
-        if not self.settings.logging_use:
-            return
-
-        # in this case, a StreamHandler was set up by the series
-        is_toplevel = self.manifest.parent_dir is None
-
-        handler: logging.Handler
-
-        if self.settings.logging_to_stream and is_toplevel:
-            # add colored stream handler
-            format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
-
-            if colorlog is not None:
-                handler = colorlog.StreamHandler()
-                handler.setFormatter(
-                    colorlog.ColoredFormatter(
-                        f"%(log_color)s%(levelname)-8s%(reset)s {format_str}"
-                    )
-                )
-            else:
-                handler = logging.StreamHandler()
-                handler.setFormatter(logging.Formatter(f"%(levelname)-8s {format_str}"))
-
-            logger.addHandler(handler)
-            self.log_handlers.append(handler)
-
-        if self.settings.logging_to_file:
-            # setup logging to local output_dir
-            formatter = logging.Formatter(
-                "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
-            )
-            handler = logging.FileHandler(self.log_path)
-            handler.setFormatter(formatter)
-
-            logger.addHandler(handler)
-            self.log_handlers.append(handler)
-
-    def teardown_log(self):
-        logger = logging.getLogger()
-
-        for handler in self.log_handlers:
-            handler.close()
-            logger.removeHandler(handler)
 
     def create_output_dir(self):
         if self.manifest.output_dir is not None:
@@ -469,6 +418,7 @@ class Series(Experiment[ConfigClass]):
         if not self.is_singular:
             super().__enter__()
         # else: do nothing
+        return self
 
     def __exit__(self, *args, **kw):
         if not self.is_singular:
