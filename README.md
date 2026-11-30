@@ -94,3 +94,7 @@ saved in a common series-level directory.
 
 Additionally, cordage can provide an output directory (via the `output_dir`) where cordage will store the used configuration
 as well as some experimental metadata.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, CI requirements, and the contribution process.

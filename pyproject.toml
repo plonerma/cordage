@@ -54,8 +54,7 @@ build-backend = "hatchling.build"
 path = "src/cordage/__about__.py"
 
 [tool.hatch.envs.default]
-dependency-groups = ["dev", ]
-features = ["toml", "yaml"]
+dependency-groups = ["dev"]
 
 [tool.hatch.envs.default.scripts]
 test = "pytest {args:tests}"
