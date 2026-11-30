@@ -18,7 +18,7 @@ from cordage.utils.serialization import (
 
 
 @dataclass
-class Metadata:
+class Manifest:
     function: str
 
     settings: Settings
@@ -58,55 +58,55 @@ class Metadata:
         return from_dict(cls, data)
 
 
-class MetadataStore:
+class ManifestStore:
     def __init__(
         self,
-        metadata: Metadata | None = None,
+        manifest: Manifest | None = None,
         /,
         settings: Settings | None = None,
         **kw,
     ):
-        self.metadata: Metadata
+        self.manifest: Manifest
 
-        if metadata is not None:
+        if manifest is not None:
             if settings is not None or len(kw) > 0:
-                msg = "Using the `metadata` argument is incompatible with using other arguments."
+                msg = "Using the `manifest` argument is incompatible with using other arguments."
                 raise TypeError(msg)
             else:
-                self.metadata = metadata
+                self.manifest = manifest
         else:
             if settings is None:
                 settings = Settings()
 
-            self.metadata = Metadata(settings=settings, **kw)
+            self.manifest = Manifest(settings=settings, **kw)
 
     @property
     def settings(self) -> Settings:
-        return self.metadata.settings
+        return self.manifest.settings
 
     @property
     def output_dir(self) -> Path:
-        if self.metadata.output_dir is None:
+        if self.manifest.output_dir is None:
             msg = f"{self.__class__.__name__} has not been started yet."
             raise RuntimeError(msg)
         else:
-            return self.metadata.output_dir
+            return self.manifest.output_dir
 
     @property
     def parent_dir(self) -> Path | None:
-        return self.metadata.parent_dir
+        return self.manifest.parent_dir
 
     def set_output_dir(self, path: Path):
-        self.metadata.output_dir = path
+        self.manifest.output_dir = path
 
     @property
-    def metadata_path(self):
+    def manifest_path(self):
         return self.output_dir / "cordage.json"
 
-    def save_metadata(self):
-        md_dict = self.metadata.to_dict()
+    def save_manifest(self):
+        md_dict = self.manifest.to_dict()
 
-        with open(self.metadata_path, "w", encoding="utf-8") as fp:
+        with open(self.manifest_path, "w", encoding="utf-8") as fp:
 
             def invalid_obj_default(obj):
                 logger.warning("Cannot serialize %s", str(obj))
@@ -114,26 +114,26 @@ class MetadataStore:
             json.dump(md_dict, fp, indent=4, default=invalid_obj_default)
 
     @classmethod
-    def load_metadata(cls, path: PathLike) -> Metadata:
+    def load_manifest(cls, path: PathLike) -> Manifest:
         path = Path(path)
         if not path.suffix == ".json":
             path = path / "cordage.json"
 
         with path.open("r", encoding="utf-8") as fp:
-            metadata_dict = json.load(fp)
-            metadata = Metadata.from_dict(metadata_dict)
+            manifest_dict = json.load(fp)
+            manifest = Manifest.from_dict(manifest_dict)
 
-        if metadata.output_dir != path.parent:
+        if manifest.output_dir != path.parent:
             logger.info(
                 f"Output dir is not correct anymore. Changing it to the actual directory"
-                f"({metadata.output_dir} -> {path.parent})"
+                f"({manifest.output_dir} -> {path.parent})"
             )
-            metadata.output_dir = path.parent
+            manifest.output_dir = path.parent
 
-        return metadata
+        return manifest
 
 
-class Annotatable(MetadataStore):
+class Annotatable(ManifestStore):
     TAG_PATTERN = re.compile(r"\B#(\w*[a-zA-Z]+\w*)")
 
     def __init__(self, *args, **kw):

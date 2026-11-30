@@ -24,7 +24,7 @@ except ImportError:
     colorlog = None
 
 
-from cordage.metadata import Annotatable, Metadata
+from cordage.manifest import Annotatable, Manifest
 from cordage.type_defs import ConfigClass, Status, TrialIndices, TrialIndicesEntry
 from cordage.utils.log import logger
 from cordage.utils.nested import flattened_items, nest_items, nested_update
@@ -40,7 +40,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
         self.log_handlers: list[logging.Handler] = []
 
     def __repr__(self):
-        if self.metadata.output_dir is not None:
+        if self.manifest.output_dir is not None:
             return f"{self.__class__.__name__} ({self.output_dir}, status: {self.status})"
         else:
             return f"{self.__class__.__name__} (status: {self.status})"
@@ -51,14 +51,14 @@ class Experiment(Annotatable, Generic[ConfigClass]):
 
     @property
     def status(self) -> Status:
-        return self.metadata.status
+        return self.manifest.status
 
     def has_status(self, *status: Status):
         return len(status) == 0 or self.status in status
 
     @property
     def result(self) -> Any:
-        return self.metadata.result
+        return self.manifest.result
 
     def start(self):
         """Start the execution of an experiment.
@@ -67,22 +67,22 @@ class Experiment(Annotatable, Generic[ConfigClass]):
         """
         assert self.config_cls is not None
         assert not self.status.has_started, f"{self.__class__.__name__} has already been started."
-        self.metadata.start_time = datetime.now(timezone.utc).astimezone()
-        self.metadata.status = Status.RUNNING
-        self.metadata.additional_info["process_id"] = getpid()
+        self.manifest.start_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = Status.RUNNING
+        self.manifest.additional_info["process_id"] = getpid()
         self.create_output_dir()
-        self.save_metadata()
+        self.save_manifest()
         self.save_annotations()
         self.setup_log()
 
     def end(self, status: Status):
         """End the execution of an experiment.
 
-        Write metadata, close logs, etc.
+        Write manifest, close logs, etc.
         """
-        self.metadata.end_time = datetime.now(timezone.utc).astimezone()
-        self.metadata.status = status
-        self.save_metadata()
+        self.manifest.end_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = status
+        self.save_manifest()
         self.save_annotations()
         self.teardown_log()
 
@@ -90,7 +90,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
         traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
 
         logger.exception("", exc_info=(exc_type, exc_value, traceback))
-        self.metadata.additional_info["exception"] = {
+        self.manifest.additional_info["exception"] = {
             "short": repr(exc_value),
             "traceback": traceback_string,
         }
@@ -115,25 +115,25 @@ class Experiment(Annotatable, Generic[ConfigClass]):
 
     def load_data(self):
         """Synchronize to existing output directory."""
-        assert self.metadata.output_dir is not None, (
+        assert self.manifest.output_dir is not None, (
             f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
         )
 
-        if self.metadata.output_dir.exists():
-            metadata = self.load_metadata(self.metadata.output_dir)
+        if self.manifest.output_dir.exists():
+            manifest = self.load_manifest(self.manifest.output_dir)
 
-            if not isinstance(self.metadata.configuration, dict):
-                metadata.configuration = from_dict(
-                    type(self.metadata.configuration), metadata.configuration
+            if not isinstance(self.manifest.configuration, dict):
+                manifest.configuration = from_dict(
+                    type(self.manifest.configuration), manifest.configuration
                 )
 
-            self.metadata = metadata
+            self.manifest = manifest
 
             self.load_annotations()
         else:
             logger.warning(
                 "Experiment directory (%s) not found. Cannot load the data.",
-                str(self.metadata.output_dir),
+                str(self.manifest.output_dir),
             )
 
         return self
@@ -146,18 +146,18 @@ class Experiment(Annotatable, Generic[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         load_series_trials: bool = True,
     ):
-        metadata: Metadata = cls.load_metadata(path)
+        manifest: Manifest = cls.load_manifest(path)
 
         experiment: Experiment
-        if not metadata.is_series:
-            experiment = Trial(metadata, config_cls=config_cls)
+        if not manifest.is_series:
+            experiment = Trial(manifest, config_cls=config_cls)
 
         else:
-            experiment = Series(metadata, config_cls=config_cls)
+            experiment = Series(manifest, config_cls=config_cls)
             if load_series_trials:
                 for trial in experiment:
-                    assert trial.metadata.output_dir is not None
-                    if trial.metadata.output_dir.exists():
+                    assert trial.manifest.output_dir is not None
+                    if trial.manifest.output_dir.exists():
                         trial.load_data()
 
         experiment.load_annotations()
@@ -202,7 +202,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
             return
 
         # in this case, a StreamHandler was set up by the series
-        is_toplevel = self.metadata.parent_dir is None
+        is_toplevel = self.manifest.parent_dir is None
 
         handler: logging.Handler
 
@@ -243,7 +243,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
             logger.removeHandler(handler)
 
     def create_output_dir(self):
-        if self.metadata.output_dir is not None:
+        if self.manifest.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
             self.set_output_dir(self.output_dir)
             return self.output_dir
@@ -257,7 +257,7 @@ class Experiment(Annotatable, Generic[ConfigClass]):
                 suffix = "_" * level + str(i).zfill(2 * level)
 
             path = self.settings.base_output_dir / self.settings.output_dir_format.format(
-                **self.metadata.__dict__,
+                **self.manifest.__dict__,
                 collision_suffix=suffix,
             )
 
@@ -287,17 +287,17 @@ class Experiment(Annotatable, Generic[ConfigClass]):
 class Trial(Experiment[ConfigClass]):
     def __init__(
         self,
-        metadata: Metadata | None = None,
+        manifest: Manifest | None = None,
         /,
         config: dict[str, Any] | None = None,
         config_cls: type[ConfigClass] | None = None,
         **kw,
     ):
-        if metadata is not None:
+        if manifest is not None:
             if len(kw) == 0 and config is None:
-                super().__init__(metadata, config_cls=config_cls)
+                super().__init__(manifest, config_cls=config_cls)
             else:
-                msg = "If metadata are provided, config and additional keywords can not be set."
+                msg = "If manifest are provided, config and additional keywords can not be set."
                 raise TypeError(msg)
         else:
             super().__init__(configuration=config, config_cls=config_cls, **kw)
@@ -310,19 +310,19 @@ class Trial(Experiment[ConfigClass]):
             if self.config_cls is None:
                 msg = (
                     "`trial.config` is only available if the configuration was loaded with a "
-                    "configuration dataclass. You could use `trial.metadata.configuration` "
+                    "configuration dataclass. You could use `trial.manifest.configuration` "
                     "instead or pass `config_cls` to the trial initializer."
                 )
                 raise AttributeError(msg)
 
-            if self.metadata.output_dir is not None:
-                self.set_output_dir(self.metadata.output_dir)
+            if self.manifest.output_dir is not None:
+                self.set_output_dir(self.manifest.output_dir)
 
             # Create the config object
             self._config = from_dict(
                 self.config_cls,
-                self.metadata.configuration,
-                strict=self.metadata.settings.strict_mode,
+                self.manifest.configuration,
+                strict=self.manifest.settings.strict_mode,
             )
 
         return self._config
@@ -336,7 +336,7 @@ class Trial(Experiment[ConfigClass]):
             )
 
             if output_dir_type is not None:
-                self.metadata.configuration["output_dir"] = path
+                self.manifest.configuration["output_dir"] = path
 
                 if self._config is not None:
                     setattr(
@@ -351,7 +351,7 @@ class Series(Experiment[ConfigClass]):
 
     def __init__(
         self,
-        metadata: Metadata | None = None,
+        manifest: Manifest | None = None,
         /,
         base_config: dict[str, Any] | None = None,
         series_spec: list[dict] | dict[str, list] | None = None,
@@ -359,9 +359,9 @@ class Series(Experiment[ConfigClass]):
         config_cls=None,
         **kw,
     ):
-        if metadata is not None:
+        if manifest is not None:
             assert len(kw) == 0 and base_config is None and series_spec is None
-            super().__init__(metadata, config_cls=config_cls)
+            super().__init__(manifest, config_cls=config_cls)
         else:
             if isinstance(series_spec, list):
                 series_spec = [
@@ -384,8 +384,8 @@ class Series(Experiment[ConfigClass]):
 
     def validate_series_spec(self):
         assert (
-            self.metadata.configuration.get("series_skip", None) is None
-            or self.metadata.configuration.get("series_trial", None) is None
+            self.manifest.configuration.get("series_skip", None) is None
+            or self.manifest.configuration.get("series_trial", None) is None
         ), "Only one of `series_skip` and`series_trial` should be used."
 
         series_spec = self.series_spec
@@ -411,15 +411,15 @@ class Series(Experiment[ConfigClass]):
 
     @property
     def base_config(self) -> dict[str, Any]:
-        return self.metadata.configuration["base_config"]
+        return self.manifest.configuration["base_config"]
 
     @property
     def series_spec(self) -> list[dict] | dict[str, list] | None:
-        return self.metadata.configuration["series_spec"]
+        return self.manifest.configuration["series_spec"]
 
     @property
     def series_skip(self) -> int:
-        skip: int | None = self.metadata.configuration.get("series_skip", None)
+        skip: int | None = self.manifest.configuration.get("series_skip", None)
 
         if skip is None:
             return 0
@@ -433,9 +433,9 @@ class Series(Experiment[ConfigClass]):
     def __enter__(self):
         for i, trial in enumerate(self.trials, start=1):
             if i <= self.series_skip:
-                trial.metadata.status = Status.SKIPPED
+                trial.manifest.status = Status.SKIPPED
             else:
-                trial.metadata.status = Status.PENDING
+                trial.manifest.status = Status.PENDING
 
         if not self.is_singular:
             super().__enter__()
@@ -510,13 +510,13 @@ class Series(Experiment[ConfigClass]):
             **kw,
         }
 
-        trial_metadata = self.metadata.replace(**fields_to_update)
+        trial_manifest = self.manifest.replace(**fields_to_update)
 
         if additional_info is not None:
             assert isinstance(additional_info, dict)
-            trial_metadata.additional_info.update(additional_info)
+            trial_manifest.additional_info.update(additional_info)
 
-        return Trial(trial_metadata, config_cls=self.config_cls)
+        return Trial(trial_manifest, config_cls=self.config_cls)
 
     def make_all_trials(self):
         if self.series_spec is None:
@@ -525,8 +525,8 @@ class Series(Experiment[ConfigClass]):
             single_trial = self.make_trial(configuration=self.base_config)
             single_trial.annotations = self.annotations
 
-            if self.metadata.output_dir is not None:
-                single_trial.set_output_dir(self.metadata.output_dir)
+            if self.manifest.output_dir is not None:
+                single_trial.set_output_dir(self.manifest.output_dir)
 
             self.trials = [single_trial]
 
@@ -555,7 +555,7 @@ class Series(Experiment[ConfigClass]):
         if include_skipped:
             return list(range(1, len(self) + 1))
 
-        entries: TrialIndices | None = self.metadata.configuration.get("trial_indices", None)
+        entries: TrialIndices | None = self.manifest.configuration.get("trial_indices", None)
 
         if not entries:
             return list(range(1, len(self) + 1))
@@ -594,7 +594,7 @@ class Series(Experiment[ConfigClass]):
                     trial_subdir = str(i).zfill(floor(log10(len(self))) + 1)
                 else:
                     trial_subdir = str(i)
-                trial.metadata.output_dir = self.output_dir / trial_subdir
+                trial.manifest.output_dir = self.output_dir / trial_subdir
                 yield trial
 
         else:

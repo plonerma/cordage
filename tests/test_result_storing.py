@@ -13,14 +13,14 @@ def test_dict_return_value(settings):
 
     trial = cordage.run(func, args=[], settings=settings)
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
-    experiment = Experiment.from_path(metadata_path)
-    metadata = experiment.metadata
+    experiment = Experiment.from_path(manifest_path)
+    manifest = experiment.manifest
 
-    return_value = metadata.result
+    return_value = manifest.result
 
     assert len(return_value) == 3
     assert "a" in return_value
@@ -38,14 +38,14 @@ def test_path_return_value(settings):
 
     trial = cordage.run(func, args=[], settings=settings)
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
-    experiment = Experiment.from_path(metadata_path)
-    metadata = experiment.metadata
+    experiment = Experiment.from_path(manifest_path)
+    manifest = experiment.manifest
 
-    return_value = metadata.result
+    return_value = manifest.result
 
     assert len(return_value) == 3
     assert "a" in return_value
@@ -65,15 +65,15 @@ def test_float_return_value(settings):
 
     trial = cordage.run(func, args=[], settings=settings)
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
-    experiment = Experiment.from_path(metadata_path)
-    metadata = experiment.metadata
+    experiment = Experiment.from_path(manifest_path)
+    manifest = experiment.manifest
 
-    assert isinstance(metadata.result, float)
-    assert metadata.result == 0.0
+    assert isinstance(manifest.result, float)
+    assert manifest.result == 0.0
 
 
 def test_unserializable_return_value(settings, capsys):
@@ -87,14 +87,14 @@ def test_unserializable_return_value(settings, capsys):
 
     captured = capsys.readouterr()
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
-    experiment = Experiment.from_path(metadata_path)
-    metadata = experiment.metadata
+    experiment = Experiment.from_path(manifest_path)
+    manifest = experiment.manifest
 
-    assert metadata.result is None
+    assert manifest.result is None
 
     pattern = r"^.+WARNING.+Cannot serialize .+SomeObject object"
 

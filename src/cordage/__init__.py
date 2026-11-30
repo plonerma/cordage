@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from cordage import exceptions
 from cordage.context import FunctionContext
 from cordage.experiment import Experiment, Series, Trial
-from cordage.metadata import Metadata
+from cordage.manifest import Manifest
 from cordage.settings import Settings, resolve_settings
 from cordage.type_defs import Status
 
@@ -50,7 +50,7 @@ def run(
 __all__ = [
     "Experiment",
     "FunctionContext",
-    "Metadata",
+    "Manifest",
     "Series",
     "Settings",
     "Status",

@@ -35,7 +35,7 @@ def current_output_dir() -> Path | None:
 def track_experiment(experiment: "Experiment") -> Generator["Experiment", None, None]:
     """Push `experiment` on the stack for the duration of the block.
 
-    Sets ``experiment.metadata.parent_dir`` to the output
+    Sets ``experiment.manifest.parent_dir`` to the output
     directory of the enclosing experiment (if any), then enters and
     exits the experiment. If the experiment is already on top of the
     stack, it is yielded as-is.
@@ -45,7 +45,7 @@ def track_experiment(experiment: "Experiment") -> Generator["Experiment", None, 
         return
 
     outer = current_experiment()
-    experiment.metadata.parent_dir = outer.output_dir if outer is not None else None
+    experiment.manifest.parent_dir = outer.output_dir if outer is not None else None
     token = _stack.set((*_stack.get(), experiment))
     try:
         with experiment:

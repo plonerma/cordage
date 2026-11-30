@@ -319,7 +319,7 @@ class FunctionContext:
 
         visited = visited | {config_cls}
 
-        # read documentation of config dataclass. If no help metadata is
+        # read documentation of config dataclass. If no help manifest is
         # given, this will be used a the help text.
         param_doc = {}
         if config_cls.__doc__ is not None:
@@ -547,7 +547,7 @@ class FunctionContext:
                 # execute function with the constructed keyword
                 # arguments
                 func_kw = self.construct_func_kwargs(experiment)
-                experiment.metadata.result = self.func(**func_kw)
+                experiment.manifest.result = self.func(**func_kw)
             else:
                 for trial in experiment:
                     self.execute(trial)

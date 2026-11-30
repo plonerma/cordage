@@ -9,27 +9,27 @@ from cordage.utils.log import logger
 
 
 @pytest.mark.timeout(1)
-def test_metadata_loading_config_class_casting(settings):
+def test_manifest_loading_config_class_casting(settings):
     def func(config: SimpleConfig):
         pass
 
     trial = cordage.run(func, args=["--a", "1", "--b", "2"], settings=settings)
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
     # try loading as dict
-    experiment = Experiment.from_path(metadata_path)
+    experiment = Experiment.from_path(manifest_path)
     assert isinstance(experiment, Trial)
     with pytest.raises(AttributeError):
         assert isinstance(experiment.config, dict)
-    assert isinstance(experiment.metadata.configuration, dict)
-    assert experiment.metadata.configuration["a"] == 1
-    assert experiment.metadata.configuration["b"] == "2"
+    assert isinstance(experiment.manifest.configuration, dict)
+    assert experiment.manifest.configuration["a"] == 1
+    assert experiment.manifest.configuration["b"] == "2"
 
     # try loading with config class
-    experiment = Experiment.from_path(metadata_path, config_cls=SimpleConfig)
+    experiment = Experiment.from_path(manifest_path, config_cls=SimpleConfig)
     assert isinstance(experiment, Trial)
     assert isinstance(experiment.config, SimpleConfig)
     assert experiment.config.a == 1
@@ -73,12 +73,12 @@ def test_trial_series_loading(settings, resources_path, capsys):
         with pytest.raises(AttributeError):
             assert isinstance(trial.config, dict)
 
-        config = trial.metadata.configuration
+        config = trial.manifest.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
         assert trial.has_tag(f"b{i + 1}")
 
-        assert isinstance(trial.metadata.start_time, datetime)
+        assert isinstance(trial.manifest.start_time, datetime)
 
         # test logging was performed correctly
         assert trial.log_path.exists()

@@ -10,7 +10,7 @@ log = logging.getLogger(__name__)
 
 def test_exception_logging(settings):
     """If an (uncaught) exception is thrown in the experiment, it should
-    be logged and noted in the metadata."""
+    be logged and noted in the manifest."""
 
     class SomeSpecificError(RuntimeError):
         pass
@@ -26,9 +26,9 @@ def test_exception_logging(settings):
         context.execute(trial)
 
     assert trial.has_status(cordage.Status.FAILED)
-    assert "exception" in trial.metadata.additional_info
-    assert "Exception42" in trial.metadata.additional_info["exception"]["short"]
-    assert "Exception42" in trial.metadata.additional_info["exception"]["traceback"]
+    assert "exception" in trial.manifest.additional_info
+    assert "Exception42" in trial.manifest.additional_info["exception"]["short"]
+    assert "Exception42" in trial.manifest.additional_info["exception"]["traceback"]
 
     with open(trial.log_path) as f:
         log_content = f.read()
@@ -69,12 +69,12 @@ def test_function_invalid_object_to_execute(settings):
 
 
 def test_multiple_runtime_exceptions(settings):
-    metadata: cordage.Metadata = cordage.Metadata(
+    manifest: cordage.Manifest = cordage.Manifest(
         function="no_function", settings=settings, configuration={}
     )
 
     with pytest.raises(TypeError):
-        exp = cordage.Experiment(metadata, settings=settings)
+        exp = cordage.Experiment(manifest, settings=settings)
 
     exp = cordage.Experiment(function="no_function", settings=settings, configuration={})
 

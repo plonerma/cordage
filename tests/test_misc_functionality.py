@@ -14,21 +14,21 @@ def test_timing(settings):
 
     trial = cordage.run(func, args=[], settings=settings)
 
-    assert trial.metadata.duration.total_seconds() < 1.1
-    assert trial.metadata.duration.total_seconds() > 0.9
-    assert trial.metadata.status == "complete"
+    assert trial.manifest.duration.total_seconds() < 1.1
+    assert trial.manifest.duration.total_seconds() > 0.9
+    assert trial.manifest.status == "complete"
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert trial.metadata_path == metadata_path
-    assert metadata_path.exists()
+    assert trial.manifest_path == manifest_path
+    assert manifest_path.exists()
 
-    experiment = Experiment.from_path(metadata_path)
-    metadata = experiment.metadata
+    experiment = Experiment.from_path(manifest_path)
+    manifest = experiment.manifest
 
-    assert metadata.duration.total_seconds() < 1.1
-    assert metadata.duration.total_seconds() > 0.9
-    assert metadata.status == "complete"
+    assert manifest.duration.total_seconds() < 1.1
+    assert manifest.duration.total_seconds() > 0.9
+    assert manifest.status == "complete"
 
 
 @pytest.mark.timeout(60)

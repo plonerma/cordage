@@ -46,7 +46,7 @@ def nested_func(config: InnerConfig):
     return {"ok": True, "value": config.value}
 
 
-def _metadata(run_dir: Path) -> dict:
+def _manifest(run_dir: Path) -> dict:
     with (run_dir / "cordage.json").open() as f:
         return json.load(f)
 
@@ -64,8 +64,8 @@ def test_nested_run_inherits_outer_settings(settings):
 
     inner_dir = Path(outer.result["inner_dir"])
 
-    outer_meta = _metadata(outer.output_dir)
-    inner_meta = _metadata(inner_dir)
+    outer_meta = _manifest(outer.output_dir)
+    inner_meta = _manifest(inner_dir)
 
     assert inner_meta["settings"]["base_output_dir"] == str(settings.base_output_dir)
     assert inner_meta["settings"]["base_output_dir"] == outer_meta["settings"]["base_output_dir"]
@@ -96,5 +96,5 @@ def test_explicit_nested_settings_still_wins(settings, tmp_path):
         config_cls=OuterConfig,
         settings=settings,
     )
-    inner_meta = _metadata(Path(outer.result["inner_dir"]))
+    inner_meta = _manifest(Path(outer.result["inner_dir"]))
     assert inner_meta["settings"]["base_output_dir"] == str(other.base_output_dir)

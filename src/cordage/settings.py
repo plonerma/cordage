@@ -23,7 +23,7 @@ def resolve_settings(settings: "Settings | PathLike | dict | str | None") -> "Se
 
     current = current_experiment()
     if current is not None:
-        return current.metadata.settings
+        return current.manifest.settings
 
     return Settings.resolve(None)
 

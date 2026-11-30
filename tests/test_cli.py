@@ -24,9 +24,9 @@ def test_manual_output_dir(settings, tmp_path):
 
 def test_manual_output_dir_for_series(settings, tmp_path, resources_path):
     def func(config: SimpleConfig, cordage_trial, output_dir):  # noqa: ARG001
-        assert "trial_index" in cordage_trial.metadata.additional_info
+        assert "trial_index" in cordage_trial.manifest.additional_info
         assert output_dir == tmp_path / "some_specific_output_dir" / str(
-            cordage_trial.metadata.additional_info["trial_index"]
+            cordage_trial.manifest.additional_info["trial_index"]
         )
 
     cordage.run(

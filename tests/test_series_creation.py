@@ -24,7 +24,7 @@ def test_trial_series_list(settings, resources_path):
     assert series.get_changing_fields() == {("alpha", "a"), ("alpha", "b"), ("beta", "a")}
 
     for i, t in zip(range(1, 6), trial_store, strict=False):
-        assert t.metadata.additional_info["trial_index"] == i
+        assert t.manifest.additional_info["trial_index"] == i
         assert t.config.alpha.a == i
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
@@ -57,8 +57,8 @@ def test_more_trial_series(settings, resources_path, letter, zero_pad):
         assert trial.config.beta.a == "c" + str(math.ceil(i / trial_store[0].config.alphas))
         assert trial.config.alpha.a == 1 + ((i - 1) % trial_store[0].config.alphas)
 
-        assert trial.metadata.parent_dir is not None
-        assert trial.metadata.parent_dir.parts[-1] == "experiment"
+        assert trial.manifest.parent_dir is not None
+        assert trial.manifest.parent_dir.parts[-1] == "experiment"
 
         if len(trial_store) < 10 or not zero_pad:
             assert trial.output_dir == settings.base_output_dir / "experiment" / f"{i}"
@@ -100,7 +100,7 @@ def test_partial_series_execution(settings, resources_path, expected_trials, arg
     assert len(trial_store) == len(expected_trials)
 
     for i, t in zip(expected_trials, trial_store, strict=False):
-        assert t.metadata.additional_info["trial_index"] == i
+        assert t.manifest.additional_info["trial_index"] == i
         assert t.config.alpha.a == i
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
