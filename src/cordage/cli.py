@@ -77,9 +77,10 @@ class RunParser:
         parser.add_argument(
             "--trial-index",
             type=match_trial_range,
-            help="Execute only the specified trials.",
+            help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
             default=MISSING,
             dest=self.settings._trial_indices_key,
+            metavar="[N|N-M,...]",
         )
 
         if not self.settings.config_only:
