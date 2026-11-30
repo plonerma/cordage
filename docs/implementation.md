@@ -1,0 +1,64 @@
+# Implementation Notes
+
+Architecture and design invariants of the codebase. For development workflow
+and tooling, see the [contributing guide](https://github.com/plonerma/cordage/blob/main/CONTRIBUTING.md).
+
+## Layering
+
+Dependencies point downwards only:
+
+```
+__init__ / cli / experiment (API)  →  runner  →  settings / manifest / annotations / store / series_spec  →  type_defs / exceptions / utils
+```
+
+- `cordage.utils` is a leaf package: it imports nothing from cordage except
+  `cordage.exceptions` and `cordage.type_defs`.
+- `settings.py`, `manifest.py`, `series_spec.py`, `annotations.py`, `store.py`
+  never import `runner`, `cli`, or `experiment`.
+- `series_spec.py` performs no I/O.
+- `runner.py` is the only module that creates or removes output directories
+  and writes `cordage.json` / `annotations.json` (via `store.py`).
+- No module-level mutable state, except the `run_stack` context variable.
+- `cordage/__init__.py` defines the public API (`__all__`); everything else
+  is internal.
+
+## Logging
+
+- Log through `logging.getLogger("cordage")` only (`utils/log.py`); the
+  `cordage` logger does not propagate.
+- The root logger is left untouched. User loggers are captured via
+  run-scoped root-logger handlers for the duration of a run and restored
+  afterwards (`Settings.capture_user_logs`, default on).
+
+## Errors
+
+- `DecodingError` — a file could not be turned into an object (malformed
+  TOML/YAML/JSON, empty or non-mapping document, unrecognized extension).
+- `MissingValueError` / `InvalidValueError` — the document was parsed, but a
+  value is missing or invalid.
+- `CordageError` — everything else (I/O failures, invalid run state).
+- `assert` is for internal invariants only; anything reachable through the
+  public API raises a `CordageError` subclass.
+
+## On-disk contracts
+
+- `cordage.json` (manifest): machine-written, via atomic temp-file + rename
+  (no fsync, deliberately). Carries `manifest_version`; a missing or
+  unsupported version is a hard error on load.
+- `annotations.json`: user-editable. Loading is tolerant (missing or
+  malformed → empty annotations, with a warning). Saving sanitizes
+  non-JSON-serializable values — offending leaves are dropped with a
+  warning naming the key.
+- `result` in the manifest is sanitized the same way on write.
+
+## Compatibility
+
+Pre-0.1 there is no backwards compatibility: no shims, aliases, or migration
+readers. Breaking changes are made outright and documented in the release
+notes. In particular, `manifest_version` mismatch is a hard error, and there
+is no reader for manifests written before versioning existed.
+
+## Versioning
+
+`src/cordage/__about__.py` is the single source of truth for the version
+(hatch reads it at build time); `cordage.__version__` re-exports it.

@@ -21,8 +21,14 @@ options.*
 
 ---
 
+> [!WARNING]
+> **Cordage is pre-0.1 and makes no backwards-compatibility promises.**
+> Any release may break the API, the CLI, or the manifest format
+> (`cordage.json`) — without deprecation periods or migration tooling.
+> Pin a version and read the release notes before upgrading.
+
 *Cordage is in a **very early stage**. Currently, it lacks a lot of documentation and wider range
-of features. If you think it could be useful for you, try it out and leave suggestions, complains, and improvemnt ideas
+of features. If you think it could be useful for you, try it out and leave suggestions, complains, and improvement ideas
 as [github issues](https://github.com/plonerma/cordage/issues).*
 
 *Check out the [roadmap](https://github.com/plonerma/cordage/wiki/Roadmap) for an outline of the next steps that are planned for the development of this package.*

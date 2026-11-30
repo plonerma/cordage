@@ -77,7 +77,8 @@ Your PR must pass all of these. Run `hatch run lint:all` before pushing.
   `tests/conftest.py` / `tests/config_classes.py`; file-based fixtures in
   `tests/resources/`.
 
-Rules specific to this codebase:
+Rules specific to this codebase (see `docs/implementation.md` for the
+underlying architecture invariants):
 
 - Public API lives in `cordage/__init__.py`; keep it minimal and deliberate.
 - New or changed behavior needs tests. Bug fixes need a regression test that
