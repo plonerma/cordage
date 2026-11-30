@@ -5,6 +5,7 @@ observe a half-written file.
 """
 
 import json
+from os import PathLike
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ def annotations_path(output_dir: Path) -> Path:
 
 
 def save_manifest(manifest: Manifest) -> None:
-    def invalid_obj_default(obj):
+    def invalid_obj_default(obj: object) -> None:
         logger.warning("Cannot serialize %s", str(obj))
 
     if manifest.output_dir is None:
@@ -45,7 +46,7 @@ def save_manifest(manifest: Manifest) -> None:
         json.dump(data, fp, indent=4, default=invalid_obj_default)
 
 
-def load_manifest(path: Path | str) -> Manifest:
+def load_manifest(path: str | PathLike) -> Manifest:
     path = Path(path)
     if path.suffix != ".json":
         path = path / "cordage.json"

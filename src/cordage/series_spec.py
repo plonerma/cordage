@@ -95,14 +95,14 @@ def num_trials(spec: SeriesSpec) -> int:
 
 
 @overload
-def changing_fields(spec: SeriesSpec, sep: Literal[None] = None) -> set[tuple[Any, ...]]: ...
+def changing_fields(spec: SeriesSpec, sep: Literal[None] = None) -> set[tuple[str, ...]]: ...
 
 
 @overload
 def changing_fields(spec: SeriesSpec, sep: str) -> set[str]: ...
 
 
-def changing_fields(spec: SeriesSpec, sep: str | None = None) -> set[tuple[Any, ...]] | set[str]:
+def changing_fields(spec: SeriesSpec, sep: str | None = None) -> set[tuple[str, ...]] | set[str]:
     keys: set = set()
 
     if isinstance(spec, list):

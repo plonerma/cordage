@@ -9,12 +9,14 @@ import inspect
 import logging
 import shutil
 import sys
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from itertools import count
 from os import getpid
 from pathlib import Path
 from traceback import format_exception
+from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
@@ -22,6 +24,7 @@ from docstring_parser import parse as parse_docstring
 from cordage.cli import RunParser, remove_missing_values
 from cordage.exceptions import CordageError, InvalidValueError
 from cordage.run_stack import track_experiment
+from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.log import logger
@@ -34,8 +37,6 @@ except ImportError:
     colorlog = None
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from _typeshed import DataclassInstance
 
     from cordage.experiment import Experiment, Trial
@@ -57,7 +58,7 @@ def _make_stream_handler() -> logging.Handler:
     return handler
 
 
-def _make_file_handler(path) -> logging.Handler:
+def _make_file_handler(path: Path) -> logging.Handler:
     formatter = logging.Formatter(
         "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
     )
@@ -128,7 +129,7 @@ def teardown_logging(experiment: "Experiment") -> None:
 
 def build_func_kwargs(
     *,
-    func_parameters,
+    func_parameters: Mapping[str, inspect.Parameter],
     func_hints: dict[str, Any],
     settings: "Settings",
     trial: "Trial",
@@ -165,7 +166,7 @@ def run_experiment(
     func: "Callable[..., Any]",
     *,
     settings: "Settings",
-    func_parameters,
+    func_parameters: Mapping[str, inspect.Parameter],
     func_hints: dict[str, Any],
 ) -> None:
     """Execute a given experiment.
@@ -283,13 +284,18 @@ def end_experiment(experiment: "Experiment", status: Status) -> None:
 
 def handle_exception(
     experiment: "Experiment",
-    exc_type,
-    exc_value,
-    traceback,
+    exc_type: type[BaseException] | None,
+    exc_value: BaseException | None,
+    traceback: TracebackType | None,
 ) -> None:
     traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
 
-    logger.exception("", exc_info=(exc_type, exc_value, traceback))
+    if exc_type is not None and exc_value is not None:
+        logger.exception("", exc_info=(exc_type, exc_value, traceback))
+    else:
+        # `__exit__` only routes here with a live exception;
+        # this means it was called with bad arguments.
+        logger.error("handle_exception called without an exception")
     experiment.manifest.additional_info["exception"] = {
         "short": repr(exc_value),
         "traceback": traceback_string,
@@ -316,14 +322,14 @@ class RunContext:
         settings: "Settings",
         description: str | None = None,
         config_cls: type[ConfigClass] | None = None,
-    ):
+    ) -> None:
         self.settings = settings
         self.set_function(func)
         self.set_config_cls(config_cls)
         self.set_description(description)
         self.construct_argument_parser()
 
-    def set_description(self, description: str | None = None):
+    def set_description(self, description: str | None = None) -> None:
         if description is None:
             if self.func.__doc__ is not None:
                 self.description = parse_docstring(self.func.__doc__).short_description
@@ -333,7 +339,7 @@ class RunContext:
         else:
             self.description = description
 
-    def set_config_cls(self, config_cls: type["DataclassInstance"] | None = None):
+    def set_config_cls(self, config_cls: type["DataclassInstance"] | None = None) -> None:
         # derive configuration class
         if config_cls is None:
             config_cls = self.func_hints.get(self.settings.param_name_config)
@@ -353,7 +359,7 @@ class RunContext:
         return self._func
 
     @property
-    def func_parameters(self):
+    def func_parameters(self) -> Mapping[str, inspect.Parameter]:
         return self._func_parameters
 
     @property
@@ -361,10 +367,10 @@ class RunContext:
         return self._func_hints
 
     @property
-    def func_name(self):
+    def func_name(self) -> str:
         return self._func_name
 
-    def set_function(self, func: "Callable"):
+    def set_function(self, func: "Callable") -> None:
         self._func = func
         self._func_parameters = inspect.signature(func).parameters
         self._func_hints = resolve_type_annotations(func)
@@ -374,7 +380,7 @@ class RunContext:
             msg = f"Callable must accept config argument (as `{self.settings.param_name_config}`)."
             raise TypeError(msg)
 
-    def construct_argument_parser(self):
+    def construct_argument_parser(self) -> None:
         """Construct an argparser for a given config class."""
         parser = RunParser(
             self.settings,
@@ -483,9 +489,9 @@ class RunContext:
 
     def from_configuration(
         self,
-        config=None,
-        base_config=None,
-        series_spec=None,
+        config: Any | None = None,
+        base_config: dict | None = None,
+        series_spec: SeriesSpec | None = None,
         trial_indices: TrialIndices | None = None,
         comment: str | None = None,
     ) -> "Experiment":
@@ -510,7 +516,8 @@ class RunContext:
                 additional_info={"description": self.description},
             )
 
-            trial.comment = comment
+            if comment is not None:
+                trial.comment = comment
 
             return trial
 
@@ -526,7 +533,8 @@ class RunContext:
                 trial_indices=trial_indices,
                 additional_info={"description": self.description},
             )
-            series.comment = comment
+            if comment is not None:
+                series.comment = comment
             return series
 
     def execute(self, experiment: "Experiment") -> None:

@@ -10,7 +10,7 @@ class Config:
     name: str = "MNIST"
 
 
-def train(config: Config, output_dir: Path):
+def train(config: Config, output_dir: Path) -> None:
     """Help text which will be shown."""
 
     print(output_dir)  # noqa: T201

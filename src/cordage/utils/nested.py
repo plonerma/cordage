@@ -48,7 +48,7 @@ def flattened_items(
             yield sep.join(flat_k), v
 
 
-def nested_update(target_dict: dict, update_dict: Mapping):
+def nested_update(target_dict: dict, update_dict: Mapping) -> dict:
     """Update a nested dictionary."""
     for k, v in update_dict.items():
         if isinstance(v, Mapping) and k in target_dict and isinstance(target_dict[k], dict):
@@ -94,7 +94,7 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
     return nested_dict
 
 
-def get_nested_field(dataclass_instance, field_name: str) -> Any:
+def get_nested_field(dataclass_instance: Any, field_name: str) -> Any:
     if not dataclasses.is_dataclass(dataclass_instance):
         msg = f"Expected a dataclass instance, got {dataclass_instance!r}"
         raise TypeError(msg)
@@ -107,7 +107,7 @@ def get_nested_field(dataclass_instance, field_name: str) -> Any:
     return value
 
 
-def set_nested_field(dataclass_instance, field_name: str, value: Any):
+def set_nested_field(dataclass_instance: Any, field_name: str, value: Any) -> None:
     *first_keys, last_key = field_name.split(".")
 
     obj = dataclass_instance

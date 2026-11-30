@@ -64,12 +64,12 @@ class Settings:
     param_name_output_dir: str = "output_dir"
     param_name_trial_object: str = "cordage_trial"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         super().__init__()
 
         self.validate_format_strings()
 
-    def validate_format_strings(self):
+    def validate_format_strings(self) -> None:
         dummy_time = datetime.now(timezone.utc).astimezone()
 
         # check the format strings
@@ -80,7 +80,7 @@ class Settings:
         )
 
     @classmethod
-    def resolve(cls, settings: Union[str, PathLike, dict, "Settings", None]):
+    def resolve(cls, settings: Union[str, PathLike, dict, "Settings", None]) -> "Settings":
         # Dictionary: create configuration based on these values
         if isinstance(settings, dict):
             logger.debug("Creating settings from dictionary.")

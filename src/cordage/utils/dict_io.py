@@ -51,7 +51,7 @@ def get_writer(extension: str) -> Callable:
         raise RuntimeError(msg)
 
 
-def write_dict_to_file(path: PathLike, data: Mapping[str, Any]):
+def write_dict_to_file(path: PathLike, data: Mapping[str, Any]) -> None:
     """Write dictionary to toml, yaml, or json file.
 
     The file-type is inferred from the file extension.
@@ -61,4 +61,4 @@ def write_dict_to_file(path: PathLike, data: Mapping[str, Any]):
     writer = get_writer(extension)
 
     with open(path, "w", encoding="utf-8") as conf_file:
-        return writer(data, conf_file)
+        writer(data, conf_file)

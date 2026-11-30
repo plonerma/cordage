@@ -5,6 +5,7 @@ from json.decoder import JSONDecodeError
 from math import floor, log10
 from os import PathLike
 from pathlib import Path
+from types import TracebackType
 from typing import (
     Any,
     Generic,
@@ -33,6 +34,7 @@ from cordage.series_spec import (
     validate_series_spec,
     validate_trial_indices,
 )
+from cordage.settings import Settings
 from cordage.store import load_manifest, manifest_path, save_manifest
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
@@ -48,7 +50,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         /,
         config_cls: type[ConfigClass] | None = None,
         **manifest_fields,
-    ):
+    ) -> None:
         super().__init__()
 
         if manifest is not None:
@@ -63,7 +65,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
 
     @property
-    def settings(self):
+    def settings(self) -> Settings:
         return self.manifest.settings
 
     @property
@@ -77,21 +79,21 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def parent_dir(self) -> Path | None:
         return self.manifest.parent_dir
 
-    def set_output_dir(self, path: Path):
+    def set_output_dir(self, path: Path) -> None:
         self.manifest.output_dir = path
 
     @property
-    def manifest_path(self):
+    def manifest_path(self) -> Path:
         return manifest_path(self.output_dir)
 
-    def save_manifest(self):
+    def save_manifest(self) -> None:
         save_manifest(self.manifest)
 
     @classmethod
-    def load_manifest(cls, path):
+    def load_manifest(cls, path: str | PathLike) -> Manifest:
         return load_manifest(path)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
             return f"{self.__class__.__name__} ({self.output_dir}, status: {self.status})"
         else:
@@ -105,36 +107,46 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def status(self) -> Status:
         return self.manifest.status
 
-    def has_status(self, *status: Status):
+    def has_status(self, *status: Status) -> bool:
         return len(status) == 0 or self.status in status
 
     @property
     def result(self) -> Any:
         return self.manifest.result
 
-    def start(self):
+    def start(self) -> None:
         """Start the execution of an experiment.
 
         Set start time, create output directory, registers run, etc.
         """
         start_experiment(self)
 
-    def end(self, status: Status):
+    def end(self, status: Status) -> None:
         """End the execution of an experiment.
 
         Write manifest, close logs, etc.
         """
         end_experiment(self, status)
 
-    def handle_exception(self, exc_type, exc_value, traceback):
+    def handle_exception(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         handle_exception(self, exc_type, exc_value, traceback)
 
-    def __enter__(self):
+    def __enter__(self) -> "Experiment":
         self.start()
         logger.info("%s '%s' started.", self.__class__.__name__, str(self.output_dir))
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
         if exc_type is None:
             logger.info("%s '%s' completed.", self.__class__.__name__, str(self.output_dir))
             self.end(status=Status.COMPLETE)
@@ -148,7 +160,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             self.end(status=Status.FAILED)
             return False
 
-    def load_data(self):
+    def load_data(self) -> "Experiment":
         """Synchronize to existing output directory."""
         if self.manifest.output_dir is None:
             msg = f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
@@ -180,7 +192,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         *,
         config_cls: type[ConfigClass] | None = None,
         load_series_trials: bool = True,
-    ):
+    ) -> "Experiment":
         manifest: Manifest = cls.load_manifest(path)
 
         experiment: Experiment
@@ -241,7 +253,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
         return sorted(experiments, key=lambda exp: exp.output_dir)
 
-    def create_output_dir(self):
+    def create_output_dir(self) -> Path:
         return create_output_dir(self)
 
 
@@ -253,7 +265,7 @@ class Trial(Experiment[ConfigClass]):
         config: dict[str, Any] | None = None,
         config_cls: type[ConfigClass] | None = None,
         **kw,
-    ):
+    ) -> None:
         if manifest is not None:
             if len(kw) == 0 and config is None:
                 super().__init__(manifest, config_cls=config_cls)
@@ -288,7 +300,7 @@ class Trial(Experiment[ConfigClass]):
 
         return self._config
 
-    def set_output_dir(self, path: Path):
+    def set_output_dir(self, path: Path) -> None:
         super().set_output_dir(path)
 
         if self.config_cls is not None:
@@ -317,9 +329,9 @@ class Series(Experiment[ConfigClass]):
         base_config: dict[str, Any] | None = None,
         series_spec: SeriesSpec = None,
         trial_indices: TrialIndices | None = None,
-        config_cls=None,
+        config_cls: type[ConfigClass] | None = None,
         **kw,
-    ):
+    ) -> None:
         self.trials = []
         if manifest is not None:
             if len(kw) != 0 or base_config is not None or series_spec is not None:
@@ -372,10 +384,10 @@ class Series(Experiment[ConfigClass]):
             return skip
 
     @property
-    def is_singular(self):
+    def is_singular(self) -> bool:
         return self.series_spec is None
 
-    def set_output_dir(self, path: Path):
+    def set_output_dir(self, path: Path) -> None:
         super().set_output_dir(path)
 
         if not self.trials:
@@ -395,7 +407,7 @@ class Series(Experiment[ConfigClass]):
         for trial, sub_dir in zip(self.trials, sub_dirs, strict=True):
             trial.manifest.output_dir = path / sub_dir
 
-    def __enter__(self):
+    def __enter__(self) -> "Series":
         for i, trial in enumerate(self.trials, start=1):
             if i <= self.series_skip:
                 trial.manifest.status = Status.SKIPPED
@@ -407,7 +419,7 @@ class Series(Experiment[ConfigClass]):
         # else: do nothing
         return self
 
-    def __exit__(self, *args, **kw):
+    def __exit__(self, *args, **kw) -> None:
         if not self.is_singular:
             super().__exit__(*args, **kw)
         # else: do nothing
@@ -418,7 +430,7 @@ class Series(Experiment[ConfigClass]):
     @overload
     def get_changing_fields(self, sep: str) -> set[str]: ...
 
-    def get_changing_fields(self, sep: str | None = None):
+    def get_changing_fields(self, sep: str | None = None) -> set[tuple[str, ...]] | set[str]:
         return changing_fields(self.series_spec, sep=sep)
 
     def get_trial_updates(self) -> Iterator[dict]:
@@ -437,7 +449,7 @@ class Series(Experiment[ConfigClass]):
 
         return len(self.trials)
 
-    def make_trial(self, **kw):
+    def make_trial(self, **kw) -> "Trial[ConfigClass]":
         additional_info = kw.pop("additional_info", None)
 
         fields_to_update: dict[str, Any] = {
@@ -459,7 +471,7 @@ class Series(Experiment[ConfigClass]):
 
         return Trial(trial_manifest, config_cls=self.config_cls)
 
-    def make_all_trials(self):
+    def make_all_trials(self) -> None:
         if self.series_spec is None:
             # single trial experiment
             logger.debug("Configuration yields a single experiment.")
@@ -492,7 +504,7 @@ class Series(Experiment[ConfigClass]):
     def __iter__(self) -> Iterator[Trial]:
         return iter(self.get_all_trials(include_skipped=False))
 
-    def get_effective_indices(self, *, include_skipped=False) -> list[int]:
+    def get_effective_indices(self, *, include_skipped: bool = False) -> list[int]:
         if include_skipped:
             return list(range(1, len(self) + 1))
 

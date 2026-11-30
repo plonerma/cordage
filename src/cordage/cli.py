@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 class MissingType:
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<MISSING>"
 
 
@@ -52,7 +52,7 @@ class RunParser:
         *,
         description: str | None,
         usage_str: str,
-    ):
+    ) -> None:
         self.settings = settings
         self.description = description
         self.usage_str = usage_str
@@ -113,7 +113,7 @@ class RunParser:
         help: str,  # noqa: A002
         visited: frozenset,
         **kw,
-    ):
+    ) -> None:
         if get_origin(arg_type) is tuple:
             arg_type = get_origin(arg_type)
 
@@ -209,7 +209,7 @@ class RunParser:
 
         elif isinstance(arg_type, type) and issubclass(arg_type, Enum):
 
-            def enum_from_string(s):
+            def enum_from_string(s: str) -> Enum:
                 try:
                     return arg_type[s]
                 except KeyError as e:
@@ -240,7 +240,7 @@ class RunParser:
         *,
         prefix: str | None = None,
         visited: frozenset = frozenset(),
-    ):
+    ) -> None:
         """Add all fields in the (nested) config class to the parser.
 
         Recursively iterate over the fields adding arguments to the

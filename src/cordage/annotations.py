@@ -35,7 +35,7 @@ class AnnotationsMixin:
         return annotations_path(self.output_dir)
 
     @property
-    def tags(self):
+    def tags(self) -> list:
         tags = set(self.explicit_tags)
 
         # implicit tags
@@ -44,29 +44,29 @@ class AnnotationsMixin:
         return list(tags)
 
     @property
-    def explicit_tags(self):
+    def explicit_tags(self) -> list:
         if "tags" not in self.annotations:
             self.annotations["tags"] = []
         return self.annotations["tags"]
 
-    def add_tag(self, *tags: Iterable):
+    def add_tag(self, *tags: Iterable) -> None:
         for t in tags:
             if t not in self.explicit_tags:
                 self.explicit_tags.append(t)
 
-    def has_tag(self, *tags: str):
+    def has_tag(self, *tags: str) -> bool:
         return len(tags) == 0 or any(t in tags for t in self.tags)
 
     @property
-    def comment(self):
+    def comment(self) -> str:
         return self.annotations.get("comment", "") or ""
 
     @comment.setter
-    def comment(self, value):
+    def comment(self, value: str) -> None:
         self.annotations["comment"] = value
 
-    def save_annotations(self):
+    def save_annotations(self) -> None:
         save_annotations(self.annotations_path, self.annotations)
 
-    def load_annotations(self):
+    def load_annotations(self) -> None:
         self.annotations = load_annotations(self.annotations_path)

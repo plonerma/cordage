@@ -28,6 +28,6 @@ class Status(str, Enum):
         return self.value
 
     @property
-    def has_started(self):
+    def has_started(self) -> bool:
         """Whether the experiment has started (is not pending)."""
         return self not in (self.UNKNOWN, self.PENDING)

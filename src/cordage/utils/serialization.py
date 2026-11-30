@@ -65,7 +65,7 @@ def from_file(config_cls: type[ConfigClass], path: PathLike, **kwargs) -> Config
     return from_dict(config_cls, data, **kwargs)
 
 
-def apply_nested_type_mapping(data: Mapping, type_mapping: Mapping[type, Callable]):
+def apply_nested_type_mapping(data: Mapping, type_mapping: Mapping[type, Callable]) -> dict:
     result = {}
 
     for k, v in data.items():
@@ -97,9 +97,9 @@ def to_dict(data: ConfigClass | Mapping) -> dict:
     return apply_nested_type_mapping(mapping, serialization_map)
 
 
-def to_file(dataclass_instance, path: PathLike):
+def to_file(dataclass_instance: Any, path: PathLike) -> None:
     """Write config to json, toml, or yaml file."""
-    return write_dict_to_file(path, to_dict(dataclass_instance))
+    write_dict_to_file(path, to_dict(dataclass_instance))
 
 
 def sanitize_for_json(value: Any, path: str = "result") -> Any:
