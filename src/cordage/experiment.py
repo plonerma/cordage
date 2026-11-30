@@ -206,27 +206,38 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         """Load all experiments from the results_path."""
         results_path = Path(results_path)
 
-        seen_dirs: set[Path] = set()
+        candidates = [
+            p.parent
+            for p in results_path.rglob("*/cordage.json")
+            if not (
+                skip_hidden
+                and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
+            )
+        ]
+        # shallowest first, so a series claims its subtree
+        # before its trials
+        candidates.sort(key=lambda p: (len(p.parts), str(p)))
+
+        claimed_series: list[Path] = []
         experiments = []
 
-        for p in results_path.rglob("*/cordage.json"):
-            if skip_hidden and any(
-                part.startswith(".") for part in (p.relative_to(results_path)).parts
+        for path in candidates:
+            if any(
+                path == series_dir or series_dir in path.parents for series_dir in claimed_series
             ):
+                # an ancestor series already claimed this subtree
                 continue
-
-            path = p.parent
-
-            if path.parent in seen_dirs:
-                # we already encountered a parent experiment (series)
-                continue
-
-            seen_dirs.add(path)
 
             try:
-                experiments.append(cls.from_path(p.parent))
+                experiment = cls.from_path(path)
             except (JSONDecodeError, DaciteError) as exc:
                 logger.warning("Couldn't load '%s': %s", str(path), str(exc))
+                continue
+
+            if experiment.manifest.is_series:
+                claimed_series.append(path)
+
+            experiments.append(experiment)
 
         return sorted(experiments, key=lambda exp: exp.output_dir)
 

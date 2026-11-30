@@ -120,3 +120,19 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
     for i, trial in enumerate(series):
         assert isinstance(trial.config, NestedConfig)
         assert trial.config.alpha.b == f"b{i + 1}"
+
+
+def test_all_from_path_lists_series_only(settings, resources_path):
+    """A series and its trials must not both appear (no duplicates)."""
+
+    def func(config: NestedConfig, cordage_trial: cordage.Trial):
+        pass
+
+    config_file = resources_path / "series_list.yml"
+
+    cordage.run(func, args=[str(config_file)], settings=settings)
+
+    experiments = Experiment.all_from_path(settings.base_output_dir)
+
+    assert len(experiments) == 1
+    assert isinstance(experiments[0], Series)
