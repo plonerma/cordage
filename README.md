@@ -21,8 +21,14 @@ options.*
 
 ---
 
+> [!WARNING]
+> **Cordage is pre-0.1 and makes no backwards-compatibility promises.**
+> Any release may break the API, the CLI, or the manifest format
+> (`cordage.json`) — without deprecation periods or migration tooling.
+> Pin a version and read the release notes before upgrading.
+
 *Cordage is in a **very early stage**. Currently, it lacks a lot of documentation and wider range
-of features. If you think it could be useful for you, try it out and leave suggestions, complains, and improvemnt ideas
+of features. If you think it could be useful for you, try it out and leave suggestions, complains, and improvement ideas
 as [github issues](https://github.com/plonerma/cordage/issues).*
 
 *Check out the [roadmap](https://github.com/plonerma/cordage/wiki/Roadmap) for an outline of the next steps that are planned for the development of this package.*
@@ -45,7 +51,7 @@ For more detailed information, check out the [documentation](https://plonerma.gi
 
 ### Installation
 
-In an environment of your choice (python>=3.8), run:
+In an environment of your choice (python>=3.10), run:
 
 ```bash
 pip install cordage
@@ -81,6 +87,15 @@ configuration and creates an output directory (if the function accepts `output_d
 See the examples in the examples directory for more details.
 
 
+## The manifest file
+
+Each experiment writes a `cordage.json` into its output directory. It records the
+function, the resolved configuration, the settings used, status, timing, and the
+result — everything needed to reproduce and inspect a run.
+Loading a manifest written by another cordage version is rejected by design:
+manifests carry a `manifest_version` field, and this cordage reads exactly
+version `1`. There is no migration machinery; old manifests are unsupported.
+
 ## Features
 
 The main purpose of cordage is to manage configurations to make configuring reproducible experiments easy.
@@ -94,3 +109,7 @@ saved in a common series-level directory.
 
 Additionally, cordage can provide an output directory (via the `output_dir`) where cordage will store the used configuration
 as well as some experimental metadata.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, CI requirements, and the contribution process.

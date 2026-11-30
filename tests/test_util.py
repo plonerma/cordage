@@ -6,7 +6,8 @@ from config_classes import NestedConfig
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage.util import from_file, get_nested_field, set_nested_field, to_file
+from cordage.utils.nested import get_nested_field, set_nested_field
+from cordage.utils.serialization import from_file, to_file
 
 
 @pytest.mark.parametrize("extension", ["toml", "yaml", "yml", "yl", "json"])
@@ -23,15 +24,15 @@ def test_different_extensions(tmp_path, extension):
     assert from_file(Config, path) == config
 
 
-def test_unkown_extensions(tmp_path):
+def test_unknown_extensions(tmp_path):
     config = Config(a=10, b="20")
 
-    path = tmp_path / "data.unkown"
+    path = tmp_path / "data.unknown"
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(cordage.exceptions.CordageError):
         to_file(config, path)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(cordage.exceptions.DecodingError):
         from_file(Config, path)
 
 
@@ -53,7 +54,7 @@ def test_value_casting(tmp_path):
     assert loaded.data["pi"] == 3.14
 
 
-def test_nested_value_retrieval(global_config):
+def test_nested_value_retrieval(settings):
     def func(config: NestedConfig):
         assert get_nested_field(config, "alpha.a") == 42
 
@@ -61,4 +62,11 @@ def test_nested_value_retrieval(global_config):
 
         assert get_nested_field(config, "alpha.a") == 123
 
-    cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], global_config=global_config)
+    cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], settings=settings)
+
+
+def test_write_to_directory_raises_cordage_error(tmp_path):
+    config = Config(a=10, b="20")
+
+    with pytest.raises(cordage.exceptions.CordageError):
+        to_file(config, tmp_path)

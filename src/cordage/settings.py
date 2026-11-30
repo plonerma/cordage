@@ -2,17 +2,34 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from os import PathLike
 from pathlib import Path
-from typing import Any, ClassVar, Union
+from typing import ClassVar, Union
 
-from cordage.util import from_dict as config_from_dict
-from cordage.util import from_file as config_from_file
-from cordage.util import logger
+from cordage.run_stack import current_experiment
+from cordage.utils.log import logger
+from cordage.utils.serialization import from_dict as config_from_dict
+from cordage.utils.serialization import from_file as config_from_file
 
-_warned_deprecated_nested_global_config: bool = False
+
+def resolve_settings(settings: "Settings | PathLike | dict | str | None") -> "Settings":
+    """Resolve the effective settings.
+
+    Explicitly passed settings win; otherwise the settings of the
+    currently running experiment are inherited (nested runs);
+    otherwise the defaults (and the project-specific configuration
+    file, if present) are used.
+    """
+    if settings is not None:
+        return Settings.resolve(settings)
+
+    current = current_experiment()
+    if current is not None:
+        return current.manifest.settings
+
+    return Settings.resolve(None)
 
 
 @dataclass
-class GlobalConfig:
+class Settings:
     """Holds the configuration for cordage."""
 
     PROJECT_SPECIFIC_CONFIG_PATH: ClassVar[Path] = Path("./cordage_configuration.json")
@@ -39,6 +56,7 @@ class GlobalConfig:
     logging_to_stream: bool = True
     logging_to_file: bool = True
     logging_filename: str = "cordage.log"
+    capture_user_logs: bool = True
 
     # Determines the names of the parameters in the function to be
     # called by cordage.
@@ -46,14 +64,12 @@ class GlobalConfig:
     param_name_output_dir: str = "output_dir"
     param_name_trial_object: str = "cordage_trial"
 
-    catch_exception: bool = True
-
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         super().__init__()
 
         self.validate_format_strings()
 
-    def validate_format_strings(self):
+    def validate_format_strings(self) -> None:
         dummy_time = datetime.now(timezone.utc).astimezone()
 
         # check the format strings
@@ -64,34 +80,34 @@ class GlobalConfig:
         )
 
     @classmethod
-    def resolve(cls, global_config: Union[str, PathLike, dict, "GlobalConfig", None]):
+    def resolve(cls, settings: Union[str, PathLike, dict, "Settings", None]) -> "Settings":
         # Dictionary: create configuration based on these values
-        if isinstance(global_config, dict):
-            logger.debug("Creating global from dictionary.")
-            return config_from_dict(cls, global_config)
+        if isinstance(settings, dict):
+            logger.debug("Creating settings from dictionary.")
+            return config_from_dict(cls, settings)
 
         # Path: load configuration file from this path
-        elif isinstance(global_config, str | Path):
-            global_config = Path(global_config)
-            if not global_config.exists():
-                msg = f"Given cordage configuration path ({global_config}) does not exist."
+        elif isinstance(settings, str | Path):
+            settings = Path(settings)
+            if not settings.exists():
+                msg = f"Given cordage configuration path ({settings}) does not exist."
                 raise FileNotFoundError(msg)
 
-            logger.debug("Loading global config from file (%s).", global_config)
-            return config_from_file(cls, global_config)
+            logger.debug("Loading settings from file (%s).", settings)
+            return config_from_file(cls, settings)
 
-        # GlobalConfig object
-        elif isinstance(global_config, cls):
-            return global_config
+        # Settings object
+        elif isinstance(settings, cls):
+            return settings
 
         # None: look for files
-        elif global_config is None:
+        elif settings is None:
             # Go through config file order
 
             # Check if a project specific configuration file exists
             if cls.PROJECT_SPECIFIC_CONFIG_PATH.exists():
                 logger.debug(
-                    "Loading project specific global config (%s).",
+                    "Loading project specific settings (%s).",
                     cls.PROJECT_SPECIFIC_CONFIG_PATH,
                 )
                 return config_from_file(cls, cls.PROJECT_SPECIFIC_CONFIG_PATH)
@@ -105,24 +121,5 @@ class GlobalConfig:
                 )
             return cls()
         else:
-            msg = "`global_config` must be one of str, PathLike, dict, cordage.GlobalConfig, None"
+            msg = "`settings` must be one of str, PathLike, dict, cordage.Settings, None"
             raise TypeError(msg)
-
-    @classmethod
-    def _convert_old_to_new(cls, d: dict[str, Any]) -> dict[str, Any]:
-        global _warned_deprecated_nested_global_config  # noqa: PLW0603
-
-        if "logging" in d["global_config"]:
-            if not _warned_deprecated_nested_global_config:
-                logger.warning("Using deprecated nested global_config format.")
-                _warned_deprecated_nested_global_config = True
-
-            for k, v in d["global_config"]["logging"].items():
-                d["global_config"][f"logging_{k}"] = v
-
-            for k, v in d["global_config"]["param_names"].items():
-                d["global_config"][f"param_name_{k}"] = v
-
-            del d["global_config"]["logging"]
-            del d["global_config"]["param_names"]
-        return d

@@ -10,7 +10,7 @@ import cordage
 import cordage.exceptions
 
 
-def test_simple_config(global_config):
+def test_simple_config(settings):
     def func(config: Config):
         """short_function_description
 
@@ -22,10 +22,10 @@ def test_simple_config(global_config):
         assert isinstance(config.b, Path)
         assert config.c == "test"
 
-    cordage.run(func, args=["--a", "1", "--b", "~"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "~"], settings=settings)
 
 
-def test_loading(global_config, resources_path):
+def test_loading(settings, resources_path):
     def func(config: Config):
         assert config.a == 1
         assert isinstance(config.b, Path)
@@ -33,62 +33,58 @@ def test_loading(global_config, resources_path):
 
     config_file = resources_path / "simple_a.toml"
 
-    cordage.run(
-        func, args=[str(config_file), "--c", "some_other_value"], global_config=global_config
-    )
+    cordage.run(func, args=[str(config_file), "--c", "some_other_value"], settings=settings)
 
 
-def test_literal_fields(global_config, resources_path):
+def test_literal_fields(settings, resources_path):
     def func(config: Config):
         pass
 
     config_file = resources_path / "simple_b.json"
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=[str(config_file)], global_config=global_config)
+        cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-def test_tuple_length_fields(global_config, resources_path):
+def test_tuple_length_fields(settings, resources_path):
     def func(config: Config):
         pass
 
     config_file = resources_path / "simple_c.toml"
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=[str(config_file)], global_config=global_config)
+        cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-@pytest.mark.skip(reason="dacite currently does not properly support mixed tuples")
-def test_valid_mixed_tuple(global_config, resources_path):
+def test_valid_mixed_tuple(settings, resources_path):
     def func(config: Config):
         pass
 
     config_file = resources_path / "simple_d.json"
 
-    cordage.run(func, args=[str(config_file)], global_config=global_config)
+    cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-@pytest.mark.skip(reason="dacite currently does not properly support mixed tuples")
-def test_invalid_mixed_tuple(global_config, resources_path):
+def test_invalid_mixed_tuple(settings, resources_path):
     def func(config: Config):
         pass
 
     config_file = resources_path / "simple_e.toml"
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=[str(config_file)], global_config=global_config)
+        cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-def test_valid_optional(global_config, resources_path):
+def test_valid_optional(settings, resources_path):
     def func(config: Config):
         pass
 
     config_file = resources_path / "simple_f.json"
 
-    cordage.run(func, args=[str(config_file)], global_config=global_config)
+    cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-def test_non_init_field(global_config):
+def test_non_init_field(settings):
     @dataclass
     class NonInitConfig:
         a: int
@@ -100,14 +96,14 @@ def test_non_init_field(global_config):
     def func(config: NonInitConfig):
         assert int(config.b) == config.a
 
-    cordage.run(func, args=["--a", "2"], global_config=global_config)
+    cordage.run(func, args=["--a", "2"], settings=settings)
 
     # Invoking the command with b should make the parser exit
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=["--a", "2", "--b", "3"], global_config=global_config)
+        cordage.run(func, args=["--a", "2", "--b", "3"], settings=settings)
 
 
-def test_non_init_union_field(global_config):
+def test_non_init_union_field(settings):
     @dataclass
     class NonInitConfig:
         a: int
@@ -127,15 +123,15 @@ def test_non_init_union_field(global_config):
         elif config.a <= 0:
             assert config.b is None
 
-    cordage.run(func, args=["--a", "2"], global_config=global_config)
-    cordage.run(func, args=["--a", "-1"], global_config=global_config)
+    cordage.run(func, args=["--a", "2"], settings=settings)
+    cordage.run(func, args=["--a", "-1"], settings=settings)
 
     # Invoking the command with b should make the parser exit
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=["--a", "2", "--b", "3"], global_config=global_config)
+        cordage.run(func, args=["--a", "2", "--b", "3"], settings=settings)
 
 
-def test_non_init_field_series(global_config, resources_path):
+def test_non_init_field_series(settings, resources_path):
     @dataclass
     class NonInitConfig:
         a: int = -1
@@ -152,18 +148,19 @@ def test_non_init_field_series(global_config, resources_path):
         args=[
             str(resources_path / "series_simple.yaml"),
         ],
-        global_config=global_config,
+        settings=settings,
     )
 
 
-@pytest.mark.skip(
-    reason="issue within dependency (see: https://github.com/konradhalas/dacite/issues/244 )"
-)
-def test_non_init_optional_field(global_config):
+def test_non_init_optional_field(settings):
+    # dacite#244 (fixed in 1.9.3): an init=False field with a
+    # default_factory must not be overwritten by from_dict. The sibling
+    # case (init=False with no default and an Optional type) is still
+    # unhandled upstream: dacite overwrites __post_init__ with None.
     @dataclass
     class NonInitConfig:
         a: int
-        b: float | None = field(init=False)
+        b: float | None = field(init=False, default_factory=lambda: 0.0)
 
         def __post_init__(self):
             self.b = float(self.a)
@@ -172,14 +169,14 @@ def test_non_init_optional_field(global_config):
         assert config.b is not None
         assert int(config.b) == config.a
 
-    cordage.run(func, args=["--a", "2"], global_config=global_config)
+    cordage.run(func, args=["--a", "2"], settings=settings)
 
     # Invoking the command with b should make the parser exit
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(func, args=["--a", "2", "--b", "3"], global_config=global_config)
+        cordage.run(func, args=["--a", "2", "--b", "3"], settings=settings)
 
 
-def test_str_enum(global_config):
+def test_str_enum(settings):
     class Method(str, Enum):
         A = "a"
         B = "b"
@@ -192,13 +189,13 @@ def test_str_enum(global_config):
         assert isinstance(config.method, Method)
         assert config.method == Method.B
 
-    cordage.run(f, ["--method", "B"], config_only=True, global_config=global_config)
+    cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
 
 
-def test_enum(global_config):
+def test_enum(settings):
     class Method(Enum):
         A = 1
         B = 2
@@ -211,13 +208,13 @@ def test_enum(global_config):
         assert isinstance(config.method, Method)
         assert config.method == Method.B
 
-    cordage.run(f, ["--method", "B"], config_only=True, global_config=global_config)
+    cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
 
 
-def test_optional(global_config):
+def test_optional(settings):
     @dataclass
     class Config:
         a: int | None = None
@@ -225,13 +222,13 @@ def test_optional(global_config):
     def f(config: Config):
         assert config.a == 1
 
-    cordage.run(f, ["--a", "1"], config_only=True, global_config=global_config)
+    cordage.run(f, ["--a", "1"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--a", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--a", "unknown"], config_only=True, settings=settings)
 
 
-def test_string_literal_union(global_config):
+def test_string_literal_union(settings):
     @dataclass
     class Config:
         key: Literal["a"] | Literal["b"] | Literal["C"]
@@ -239,13 +236,13 @@ def test_string_literal_union(global_config):
     def f(config: Config):
         assert config.key == "a"
 
-    cordage.run(f, ["--key", "a"], config_only=True, global_config=global_config)
+    cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
-def test_string_literal_set(global_config):
+def test_string_literal_set(settings):
     @dataclass
     class Config:
         key: Literal["a", "b", "C"]
@@ -253,13 +250,13 @@ def test_string_literal_set(global_config):
     def f(config: Config):
         assert config.key == "a"
 
-    cordage.run(f, ["--key", "a"], config_only=True, global_config=global_config)
+    cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
-def test_mixed_literal(global_config):
+def test_mixed_literal(settings):
     @dataclass
     class Config:
         key: Literal["a"] | Literal[1] | Literal["c"] = 1
@@ -267,10 +264,10 @@ def test_mixed_literal(global_config):
     def f(config: Config):
         assert config.key == 1
 
-    cordage.run(f, [], config_only=True, global_config=global_config)
+    cordage.run(f, [], config_only=True, settings=settings)
 
 
-def test_optional_literal(global_config):
+def test_optional_literal(settings):
     @dataclass
     class Config:
         key: Literal["a"] | Literal["b"] | None
@@ -278,13 +275,13 @@ def test_optional_literal(global_config):
     def f(config: Config):
         assert config.key is None
 
-    cordage.run(f, [], config_only=True, global_config=global_config)
+    cordage.run(f, [], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, global_config=global_config)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
-def test_union(global_config, capfd):
+def test_union(settings, capfd):
     @dataclass
     class Config:
         ambigous_union: str | int | None = None
@@ -293,13 +290,13 @@ def test_union(global_config, capfd):
     def f(config: Config):
         pass
 
-    cordage.run(f, [], config_only=True, global_config=global_config)
+    cordage.run(f, [], config_only=True, settings=settings)
 
     with pytest.raises(SystemExit):
         cordage.run(
             f,
             args=["--help"],
-            global_config=global_config,
+            settings=settings,
         )
 
     out, _ = capfd.readouterr()
@@ -308,7 +305,7 @@ def test_union(global_config, capfd):
     assert "clear_union" in out
 
 
-def test_floats(global_config, resources_path):
+def test_floats(settings, resources_path):
     @dataclass
     class FloatConfig:
         a: float
@@ -327,11 +324,11 @@ def test_floats(global_config, resources_path):
         f,
         [str(resources_path / "simple_g.yaml")],
         config_only=True,
-        global_config=global_config,
+        settings=settings,
     )
 
 
-def test_unresolved_type(global_config):
+def test_unresolved_type(settings):
     @dataclass
     class Config:
         count: "int" = 1
@@ -344,5 +341,5 @@ def test_unresolved_type(global_config):
         run,
         ["--count", "3"],
         config_only=True,
-        global_config=global_config,
+        settings=settings,
     )

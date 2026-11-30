@@ -8,7 +8,7 @@ theme:
     primary: custom
     accent: custom
   features:
-    - navigation.foo
+    - navigation.instant
 extra_css:
   - stylesheets/extra.css
 plugins:

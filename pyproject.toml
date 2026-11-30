@@ -12,18 +12,21 @@ authors = [
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
 ]
 dependencies = [
   "docstring_parser",
   "colorlog",
-  "dacite",
+  "dacite>=1.9.3",
+  "toml",
+  "ruamel.yaml",
 ]
 
 [project.urls]
@@ -31,20 +34,11 @@ Documentation = "https://plonerma.github.io/cordage/"
 Issues = "https://github.com/plonerma/cordage/issues"
 Source = "https://github.com/plonerma/cordage"
 
-[project.optional-dependencies]
-toml = [
-  "toml",
-]
-yaml = [
-  "ruamel.yaml",
-]
-
 [dependency-groups]
 dev = [
   "pytest",
-  "coverage[toml]>=6.5",
-  "pytest",
   "pytest-timeout",
+  "coverage[toml]>=6.5",
   "mkdocs",
   "mkdocs-material",
   "mkdocstrings[python]",
@@ -60,8 +54,7 @@ build-backend = "hatchling.build"
 path = "src/cordage/__about__.py"
 
 [tool.hatch.envs.default]
-dependency-groups = ["dev", ]
-features = ["toml", "yaml"]
+dependency-groups = ["dev"]
 
 [tool.hatch.envs.default.scripts]
 test = "pytest {args:tests}"
@@ -79,12 +72,12 @@ serve-docs = [
 ]
 
 [[tool.hatch.envs.all.matrix]]
-python = ["3.10", "3.12", "3.14"]
+python = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 
 [tool.hatch.envs.lint]
 extra-dependencies = [
-  "ty>=0.0.107",
-  "ruff>=0.12.8",
+  "ty==0.0.112",
+  "ruff==0.17.6",
 ]
 [tool.hatch.envs.lint.scripts]
 typing = "ty check {args:src/cordage tests}"
@@ -113,6 +106,12 @@ line-length = 99
 [tool.ruff.lint]
 select = [
   "A",
+  "ANN001",
+  "ANN201",
+  "ANN202",
+  "ANN204",
+  "ANN205",
+  "ANN206",
   "ARG",
   "B",
   "C",
@@ -168,7 +167,7 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.per-file-ignores]
 # Tests can use magic values, assertions, and relative imports
-"tests/**/*" = ["PLR2004", "S101", "TID252"]
+"tests/**/*" = ["PLR2004", "S101", "TID252", "ANN001", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206"]
 
 
 # --- TEST COVERAGE ---

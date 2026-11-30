@@ -5,38 +5,38 @@ from config_classes import NestedConfig, SimpleConfig
 
 import cordage
 from cordage import Experiment, Series, Trial
-from cordage.util import logger
+from cordage.utils.log import logger
 
 
 @pytest.mark.timeout(1)
-def test_metadata_loading_config_class_casting(global_config):
+def test_manifest_loading_config_class_casting(settings):
     def func(config: SimpleConfig):
         pass
 
-    trial = cordage.run(func, args=["--a", "1", "--b", "2"], global_config=global_config)
+    trial = cordage.run(func, args=["--a", "1", "--b", "2"], settings=settings)
 
-    metadata_path = trial.output_dir / "cordage.json"
+    manifest_path = trial.output_dir / "cordage.json"
 
-    assert metadata_path.exists()
+    assert manifest_path.exists()
 
     # try loading as dict
-    experiment = Experiment.from_path(metadata_path)
+    experiment = Experiment.from_path(manifest_path)
     assert isinstance(experiment, Trial)
     with pytest.raises(AttributeError):
         assert isinstance(experiment.config, dict)
-    assert isinstance(experiment.metadata.configuration, dict)
-    assert experiment.metadata.configuration["a"] == 1
-    assert experiment.metadata.configuration["b"] == "2"
+    assert isinstance(experiment.manifest.configuration, dict)
+    assert experiment.manifest.configuration["a"] == 1
+    assert experiment.manifest.configuration["b"] == "2"
 
     # try loading with config class
-    experiment = Experiment.from_path(metadata_path, config_cls=SimpleConfig)
+    experiment = Experiment.from_path(manifest_path, config_cls=SimpleConfig)
     assert isinstance(experiment, Trial)
     assert isinstance(experiment.config, SimpleConfig)
     assert experiment.config.a == 1
     assert experiment.config.b == "2"
 
 
-def test_trial_series_loading(global_config, resources_path, capsys):
+def test_trial_series_loading(settings, resources_path, capsys):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.add_tag(config.alpha.b)
 
@@ -44,9 +44,9 @@ def test_trial_series_loading(global_config, resources_path, capsys):
 
     config_file = resources_path / "series_list.yml"
 
-    cordage.run(func, args=[str(config_file)], global_config=global_config)
+    cordage.run(func, args=[str(config_file)], settings=settings)
 
-    series = Experiment.all_from_path(global_config.base_output_dir)[0]
+    series = Experiment.all_from_path(settings.base_output_dir)[0]
 
     assert isinstance(series, Series)
 
@@ -73,12 +73,12 @@ def test_trial_series_loading(global_config, resources_path, capsys):
         with pytest.raises(AttributeError):
             assert isinstance(trial.config, dict)
 
-        config = trial.metadata.configuration
+        config = trial.manifest.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
         assert trial.has_tag(f"b{i + 1}")
 
-        assert isinstance(trial.metadata.start_time, datetime)
+        assert isinstance(trial.manifest.start_time, datetime)
 
         # test logging was performed correctly
         assert trial.log_path.exists()
@@ -95,7 +95,7 @@ def test_trial_series_loading(global_config, resources_path, capsys):
                     assert not any(expected_log_partial in line for line in log_lines)
 
 
-def test_trial_series_loading_with_config_class(global_config, resources_path):
+def test_trial_series_loading_with_config_class(settings, resources_path):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.add_tag(config.alpha.b)
 
@@ -103,7 +103,7 @@ def test_trial_series_loading_with_config_class(global_config, resources_path):
 
     config_file = resources_path / "series_list.yml"
 
-    series = cordage.run(func, args=[str(config_file)], global_config=global_config)
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
 
     output_dir = series.output_dir
 
@@ -120,3 +120,19 @@ def test_trial_series_loading_with_config_class(global_config, resources_path):
     for i, trial in enumerate(series):
         assert isinstance(trial.config, NestedConfig)
         assert trial.config.alpha.b == f"b{i + 1}"
+
+
+def test_all_from_path_lists_series_only(settings, resources_path):
+    """A series and its trials must not both appear (no duplicates)."""
+
+    def func(config: NestedConfig, cordage_trial: cordage.Trial):
+        pass
+
+    config_file = resources_path / "series_list.yml"
+
+    cordage.run(func, args=[str(config_file)], settings=settings)
+
+    experiments = Experiment.all_from_path(settings.base_output_dir)
+
+    assert len(experiments) == 1
+    assert isinstance(experiments[0], Series)

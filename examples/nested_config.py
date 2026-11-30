@@ -19,7 +19,7 @@ class Config:
     training: TrainConfig = field(default_factory=TrainConfig)
 
 
-def train(config: Config):
+def train(config: Config) -> None:
     # to something
     print(config)  # noqa: T201
 

@@ -28,7 +28,7 @@ class NestedConfig:
     hyper_params: HyperParameterConfig = field(default_factory=HyperParameterConfig)
 
 
-def test_nested_config(global_config):
+def test_nested_config(settings):
     def func(config: NestedConfig):
         assert config == NestedConfig(
             data=DataConfig(name="mnist", version=1),
@@ -38,11 +38,11 @@ def test_nested_config(global_config):
     cordage.run(
         func,
         args=["--data.name", "mnist", "--data.version", "1", "--hyper_params.learning_rate", "2"],
-        global_config=global_config,
+        settings=settings,
     )
 
 
-def test_nested_config_overwrite(global_config, resources_path):
+def test_nested_config_overwrite(settings, resources_path):
     def func(config: NestedConfig):
         assert config == NestedConfig(
             data=DataConfig(name="mnist", version=1),
@@ -62,11 +62,11 @@ def test_nested_config_overwrite(global_config, resources_path):
             "--hyper_params.learning_rate",
             "2",
         ],
-        global_config=global_config,
+        settings=settings,
     )
 
 
-def test_nested_loading(global_config, resources_path):
+def test_nested_loading(settings, resources_path):
     def func(config: NestedConfig):
         assert config.data.name == "mnist"
         assert config.data.version == 1
@@ -79,11 +79,11 @@ def test_nested_loading(global_config, resources_path):
     cordage.run(
         func,
         args=[str(config_file)],
-        global_config=global_config,
+        settings=settings,
     )
 
 
-def test_mixed_nested_loading(global_config, resources_path):
+def test_mixed_nested_loading(settings, resources_path):
     def func(config: NestedConfig):
         assert config.data.name == "mnist"
         assert config.data.version == 2
@@ -96,21 +96,17 @@ def test_mixed_nested_loading(global_config, resources_path):
     cordage.run(
         func,
         args=[str(config_file), "--data.version", "2"],
-        global_config=global_config,
+        settings=settings,
     )
 
 
-def test_additional_keys_exception(global_config, resources_path):
+def test_additional_keys_exception(settings, resources_path):
     def func(config: NestedConfig):
         pass
 
     with pytest.raises(cordage.exceptions.CordageError):
-        cordage.run(
-            func, args=[str(resources_path / "nested_add_key.json")], global_config=global_config
-        )
+        cordage.run(func, args=[str(resources_path / "nested_add_key.json")], settings=settings)
 
     # with strict mode off, this should not raise an exception
-    global_config.strict_mode = False
-    cordage.run(
-        func, args=[str(resources_path / "nested_add_key.json")], global_config=global_config
-    )
+    settings.strict_mode = False
+    cordage.run(func, args=[str(resources_path / "nested_add_key.json")], settings=settings)

@@ -46,12 +46,14 @@ Help text which will be shown.
 positional arguments:
   config_file           Top-level config file to load (optional).
 
-optional arguments:
+options:
   -h, --help            show this help message and exit
-  --series-skip N       Skip first N trials in the execution of a series.
+  --trial-index [N|N-M,...]
+                        Execute only the specified trials (e.g. '1, 3-5, -2,
+                        8-').
   --cordage-comment COMMENT
                         Add a comment to the annotation of this series.
-  --output-dir PATH     Path to use as the output directory.
+  --output_dir PATH     Path to use as the output directory.
 
 configuration:
   --lr LR

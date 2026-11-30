@@ -1,19 +1,18 @@
-import logging
-import sys
 from collections.abc import Callable
 from dataclasses import replace
 from os import PathLike
 from typing import TYPE_CHECKING
 
 from cordage import exceptions
-from cordage.context import FunctionContext, experiment_stack
-from cordage.experiment import Experiment, Metadata, Series, Status, Trial
-from cordage.global_config import GlobalConfig
+from cordage.__about__ import __version__
+from cordage.experiment import Experiment, Series, Trial
+from cordage.manifest import Manifest
+from cordage.runner import RunContext
+from cordage.settings import Settings, resolve_settings
+from cordage.type_defs import Status
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
-
-logger = logging.getLogger("cordage")
 
 
 def run(
@@ -22,37 +21,30 @@ def run(
     *,
     description: str | None = None,
     config_cls: type["DataclassInstance"] | None = None,
-    global_config: PathLike | dict | GlobalConfig | None = None,
+    settings: PathLike | dict | Settings | None = None,
     **kw,
 ) -> Experiment:
-    try:
-        _global_config = replace(experiment_stack.derive_global_config(global_config), **kw)
+    effective_settings = replace(resolve_settings(settings), **kw)
 
-        context = FunctionContext(
-            func,
-            description=description,
-            config_cls=config_cls,
-            global_config=_global_config,
-        )
-        experiment = context.parse_args(args)
-        context.execute(experiment)
-        return experiment
-    except exceptions.CordageError as e:
-        if _global_config.catch_exception:
-            logger.critical(str(e))
-            sys.exit(1)
-        else:
-            raise
+    context = RunContext(
+        func,
+        description=description,
+        config_cls=config_cls,
+        settings=effective_settings,
+    )
+    experiment = context.parse_args(args)
+    context.execute(experiment)
+    return experiment
 
 
 __all__ = [
     "Experiment",
-    "FunctionContext",
-    "GlobalConfig",
-    "Metadata",
+    "Manifest",
     "Series",
+    "Settings",
     "Status",
     "Trial",
+    "__version__",
     "exceptions",
     "run",
 ]

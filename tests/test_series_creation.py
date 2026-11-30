@@ -3,13 +3,15 @@ from dataclasses import replace
 
 import pytest
 from config_classes import NestedConfig as Config
+from config_classes import SimpleConfig
 
 import cordage
 from cordage import Series
-from cordage.context import TrialIndexMixin
+from cordage.exceptions import SeriesSpecError
+from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
-def test_trial_series_list(global_config, resources_path):
+def test_trial_series_list(settings, resources_path):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
@@ -17,25 +19,25 @@ def test_trial_series_list(global_config, resources_path):
 
     config_file = resources_path / "series_list.yml"
 
-    series = cordage.run(func, args=[str(config_file)], global_config=global_config)
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
 
     assert isinstance(series, Series)
 
     assert series.get_changing_fields() == {("alpha", "a"), ("alpha", "b"), ("beta", "a")}
 
     for i, t in zip(range(1, 6), trial_store, strict=False):
-        assert t.metadata.additional_info["trial_index"] == i
+        assert t.manifest.additional_info["trial_index"] == i
         assert t.config.alpha.a == i
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
 
-        assert t.output_dir == global_config.base_output_dir / "experiment" / str(i)
+        assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 
 
 @pytest.mark.parametrize("zero_pad", (True, False))
 @pytest.mark.parametrize("letter", "abc")
-def test_more_trial_series(global_config, resources_path, letter, zero_pad):
-    global_config = replace(global_config, zero_pad_trial_output_dir=zero_pad)
+def test_more_trial_series(settings, resources_path, letter, zero_pad):
+    settings = replace(settings, zero_pad_trial_output_dir=zero_pad)
 
     trial_store: list[cordage.Trial] = []
 
@@ -47,7 +49,7 @@ def test_more_trial_series(global_config, resources_path, letter, zero_pad):
     cordage.run(
         func,
         args=[str(config_file), "--alpha.b", "b_incorrect"],
-        global_config=global_config,
+        settings=settings,
     )
 
     assert len(trial_store) == trial_store[0].config.alphas * trial_store[0].config.betas
@@ -57,24 +59,24 @@ def test_more_trial_series(global_config, resources_path, letter, zero_pad):
         assert trial.config.beta.a == "c" + str(math.ceil(i / trial_store[0].config.alphas))
         assert trial.config.alpha.a == 1 + ((i - 1) % trial_store[0].config.alphas)
 
-        assert trial.metadata.parent_dir is not None
-        assert trial.metadata.parent_dir.parts[-1] == "experiment"
+        assert trial.manifest.parent_dir is not None
+        assert trial.manifest.parent_dir.parts[-1] == "experiment"
 
         if len(trial_store) < 10 or not zero_pad:
-            assert trial.output_dir == global_config.base_output_dir / "experiment" / f"{i}"
+            assert trial.output_dir == settings.base_output_dir / "experiment" / f"{i}"
 
         else:
-            assert trial.output_dir == global_config.base_output_dir / "experiment" / f"{i:02}"
+            assert trial.output_dir == settings.base_output_dir / "experiment" / f"{i:02}"
 
 
-def test_invalid_trial_series(global_config, resources_path):
+def test_invalid_trial_series(settings, resources_path):
     def func(config: Config, cordage_trial: cordage.Trial):
         pass
 
     config_file = resources_path / "series_invalid.json"
 
-    with pytest.raises(ValueError):
-        cordage.run(func, args=[str(config_file)], global_config=global_config)
+    with pytest.raises(cordage.exceptions.InvalidValueError):
+        cordage.run(func, args=[str(config_file)], settings=settings)
 
 
 @pytest.mark.parametrize(
@@ -87,7 +89,7 @@ def test_invalid_trial_series(global_config, resources_path):
         (("--trial-index", "-3"), (1, 2, 3)),
     ],
 )
-def test_partial_series_execution(global_config, resources_path, expected_trials, args):
+def test_partial_series_execution(settings, resources_path, expected_trials, args):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
@@ -95,17 +97,17 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
 
     config_file = resources_path / "series_list.yml"
 
-    cordage.run(func, args=[str(config_file), *args], global_config=global_config)
+    cordage.run(func, args=[str(config_file), *args], settings=settings)
 
     assert len(trial_store) == len(expected_trials)
 
     for i, t in zip(expected_trials, trial_store, strict=False):
-        assert t.metadata.additional_info["trial_index"] == i
+        assert t.manifest.additional_info["trial_index"] == i
         assert t.config.alpha.a == i
         assert t.config.alpha.b == f"b{i}"
         assert t.config.beta.a == f"c{i}"
 
-        assert t.output_dir == global_config.base_output_dir / "experiment" / str(i)
+        assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 
 
 @pytest.mark.parametrize(
@@ -119,8 +121,6 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
         (" 6", 6),
         ("7 ", 7),
         (" 4 ", 4),
-        ("7 ", 7),
-        (" 6", 6),
         ("2-78", (2, 78)),
         ("5-", (5, None)),
         ("-8", (None, 8)),
@@ -132,13 +132,12 @@ def test_partial_series_execution(global_config, resources_path, expected_trials
     ],
 )
 def test_trial_range_entry_matching(text, match):
-    m = TrialIndexMixin()
     if match is False:
         with pytest.raises(ValueError):
-            m.match_trial_range_entry(text)
+            match_trial_range_entry(text)
 
     else:
-        assert m.match_trial_range_entry(text) == match
+        assert match_trial_range_entry(text) == match
 
 
 @pytest.mark.parametrize(
@@ -152,10 +151,37 @@ def test_trial_range_entry_matching(text, match):
     ],
 )
 def test_trial_range_matching(text, match):
-    m = TrialIndexMixin()
     if not match:
         with pytest.raises(ValueError):
-            m.match_trial_range(text)
+            match_trial_range(text)
 
     else:
-        assert m.match_trial_range(text) == match
+        assert match_trial_range(text) == match
+
+
+def test_out_of_range_trial_index_raises(settings, resources_path):
+    def func(config: Config, cordage_trial: cordage.Trial):
+        pass
+
+    config_file = resources_path / "series_simple.yaml"
+
+    with pytest.raises(SeriesSpecError):
+        cordage.run(func, args=[str(config_file), "--trial-index", "4"], settings=settings)
+
+
+def test_trial_output_dirs_stable_across_iterations(settings, resources_path):
+    def func(config: SimpleConfig, cordage_trial: cordage.Trial):
+        pass
+
+    series = cordage.run(
+        func, args=[str(resources_path / "series_simple.yaml")], settings=settings
+    )
+
+    assert isinstance(series, Series)
+    dirs_first = [trial.output_dir for trial in series]
+    assert all(d is not None for d in dirs_first)
+    assert all(d.parent == series.output_dir for d in dirs_first)
+
+    # iterating again must not reassign the output directories
+    dirs_second = [trial.output_dir for trial in series]
+    assert dirs_first == dirs_second

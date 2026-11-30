@@ -6,9 +6,13 @@ class MissingValueError(CordageError):
     pass
 
 
-class UnexpectedDataError(CordageError):
+class InvalidValueError(CordageError):
     pass
 
 
-class InvalidValueError(CordageError):
+class DecodingError(CordageError):
+    pass
+
+
+class SeriesSpecError(CordageError):
     pass

@@ -12,26 +12,26 @@ class ConfigWithoutOutputDir:
     b: str
 
 
-def test_func_with_output_dir_path(global_config):
+def test_func_with_output_dir_path(settings):
     def func(config: ConfigWithoutOutputDir, output_dir: Path):
         assert config.a == 1
         assert config.b == "test"
         assert isinstance(output_dir, Path)
         assert output_dir.exists()
 
-    cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_func_with_output_dir_str(global_config):
+def test_func_with_output_dir_str(settings):
     def func(config: ConfigWithoutOutputDir, output_dir: str):
         assert config.a == 1
         assert config.b == "test"
         assert isinstance(output_dir, str)
 
-    cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_config_with_output_dir_path(global_config):
+def test_config_with_output_dir_path(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int
@@ -45,10 +45,10 @@ def test_config_with_output_dir_path(global_config):
         assert isinstance(config.output_dir, Path)
         assert config.output_dir.exists()
 
-    cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_config_with_output_dir_str(global_config):
+def test_config_with_output_dir_str(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int
@@ -62,10 +62,10 @@ def test_config_with_output_dir_str(global_config):
         assert isinstance(config.output_dir, str)
         assert Path(config.output_dir).exists()
 
-    cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_config_and_func_with_output_dir(global_config):
+def test_config_and_func_with_output_dir(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int
@@ -82,10 +82,10 @@ def test_config_and_func_with_output_dir(global_config):
         assert Path(config.output_dir).exists()
         assert output_dir.exists()
 
-    cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_incorrect_output_dir_type(global_config):
+def test_incorrect_output_dir_type(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int
@@ -96,10 +96,10 @@ def test_incorrect_output_dir_type(global_config):
         pass
 
     with pytest.raises(TypeError):
-        cordage.run(func, args=["--a", "1", "--b", "test"], global_config=global_config)
+        cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_manual_output_dir(global_config):
+def test_manual_output_dir(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int
@@ -113,7 +113,7 @@ def test_manual_output_dir(global_config):
         assert str(output_dir) == str(config.output_dir)
         assert output_dir.exists()
 
-        assert output_dir == global_config.base_output_dir / "test_name"
+        assert output_dir == settings.base_output_dir / "test_name"
 
     cordage.run(
         func,
@@ -123,14 +123,14 @@ def test_manual_output_dir(global_config):
             "--b",
             "test",
             "--output_dir",
-            str(global_config.base_output_dir / "test_name"),
+            str(settings.base_output_dir / "test_name"),
         ],
-        global_config=global_config,
+        settings=settings,
     )
 
 
 @pytest.mark.parametrize("zero_pad", (True, False))
-def test_zero_padding(global_config, zero_pad, resources_path):
+def test_zero_padding(settings, zero_pad, resources_path):
     @dataclass
     class Config:
         a: int
@@ -146,5 +146,5 @@ def test_zero_padding(global_config, zero_pad, resources_path):
         args=[
             str(resources_path / "series_simple10.yaml"),
         ],
-        global_config=replace(global_config, zero_pad_trial_output_dir=zero_pad),
+        settings=replace(settings, zero_pad_trial_output_dir=zero_pad),
     )
