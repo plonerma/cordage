@@ -4,6 +4,7 @@ from os import PathLike
 from typing import TYPE_CHECKING
 
 from cordage import exceptions
+from cordage.__about__ import __version__
 from cordage.experiment import Experiment, Series, Trial
 from cordage.manifest import Manifest
 from cordage.runner import RunContext
@@ -43,6 +44,7 @@ __all__ = [
     "Settings",
     "Status",
     "Trial",
+    "__version__",
     "exceptions",
     "run",
 ]
