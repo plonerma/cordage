@@ -6,6 +6,7 @@ from config_classes import NestedConfig as Config
 
 import cordage
 from cordage import Series
+from cordage.exceptions import SeriesSpecError
 from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
@@ -157,3 +158,13 @@ def test_trial_range_matching(text, match):
 
     else:
         assert match_trial_range(text) == match
+
+
+def test_out_of_range_trial_index_raises(settings, resources_path):
+    def func(config: Config, cordage_trial: cordage.Trial):
+        pass
+
+    config_file = resources_path / "series_simple.yaml"
+
+    with pytest.raises(SeriesSpecError):
+        cordage.run(func, args=[str(config_file), "--trial-index", "4"], settings=settings)

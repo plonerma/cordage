@@ -12,3 +12,7 @@ class UnexpectedDataError(CordageError):
 
 class InvalidValueError(CordageError):
     pass
+
+
+class SeriesSpecError(CordageError):
+    pass

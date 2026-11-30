@@ -37,8 +37,8 @@ Source = "https://github.com/plonerma/cordage"
 [dependency-groups]
 dev = [
   "pytest",
-  "coverage[toml]>=6.5",
   "pytest-timeout",
+  "coverage[toml]>=6.5",
   "mkdocs",
   "mkdocs-material",
   "mkdocstrings[python]",

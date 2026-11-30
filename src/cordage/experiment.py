@@ -1,9 +1,9 @@
 import logging
 import shutil
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Iterator
 from copy import deepcopy
 from datetime import datetime, timezone
-from itertools import chain, count, product
+from itertools import count
 from json.decoder import JSONDecodeError
 from math import floor, log10
 from os import PathLike, getpid
@@ -26,10 +26,21 @@ except ImportError:
 
 from cordage.annotations import AnnotationsMixin
 from cordage.manifest import Manifest
+from cordage.series_spec import (
+    SeriesSpec,
+    changing_fields,
+    effective_indices,
+    iter_trial_updates,
+    normalize_series_spec,
+    num_trials,
+    validate_series_config,
+    validate_series_spec,
+    validate_trial_indices,
+)
 from cordage.store import load_manifest, manifest_path, save_manifest
-from cordage.type_defs import ConfigClass, Status, TrialIndices, TrialIndicesEntry
+from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
-from cordage.utils.nested import flattened_items, nest_items, nested_update
+from cordage.utils.nested import nested_update
 from cordage.utils.serialization import from_dict
 from cordage.utils.type_resolution import config_output_dir_type
 
@@ -399,7 +410,7 @@ class Series(Experiment[ConfigClass]):
         manifest: Manifest | None = None,
         /,
         base_config: dict[str, Any] | None = None,
-        series_spec: list[dict] | dict[str, list] | None = None,
+        series_spec: SeriesSpec = None,
         trial_indices: TrialIndices | None = None,
         config_cls=None,
         **kw,
@@ -408,11 +419,7 @@ class Series(Experiment[ConfigClass]):
             assert len(kw) == 0 and base_config is None and series_spec is None
             super().__init__(manifest, config_cls=config_cls)
         else:
-            if isinstance(series_spec, list):
-                series_spec = [
-                    nest_items(flattened_items(trial_update, sep="."))
-                    for trial_update in series_spec
-                ]
+            series_spec = normalize_series_spec(series_spec)
 
             super().__init__(
                 configuration={
@@ -424,42 +431,19 @@ class Series(Experiment[ConfigClass]):
                 **kw,
             )
 
-        self.validate_series_spec()
+        validate_series_config(self.manifest.configuration)
+        validate_series_spec(self.series_spec)
         self.make_all_trials()
 
-    def validate_series_spec(self):
-        assert (
-            self.manifest.configuration.get("series_skip", None) is None
-            or self.manifest.configuration.get("series_trial", None) is None
-        ), "Only one of `series_skip` and`series_trial` should be used."
-
-        series_spec = self.series_spec
-
-        if isinstance(series_spec, list):
-            for config_update in series_spec:
-                assert isinstance(config_update, dict)
-
-        elif isinstance(series_spec, dict):
-
-            def only_list_nodes(d):
-                for v in d.values():
-                    if isinstance(v, dict):
-                        if not only_list_nodes(v):
-                            return False
-                    elif not isinstance(v, list):
-                        return False
-                    return True
-
-            assert only_list_nodes(series_spec), f"Invalid series specification: {series_spec}"
-        else:
-            assert series_spec is None
+        if not self.is_singular:
+            validate_trial_indices(self.manifest.configuration.get("trial_indices"), len(self))
 
     @property
     def base_config(self) -> dict[str, Any]:
         return self.manifest.configuration["base_config"]
 
     @property
-    def series_spec(self) -> list[dict] | dict[str, list] | None:
+    def series_spec(self) -> SeriesSpec:
         return self.manifest.configuration["series_spec"]
 
     @property
@@ -497,41 +481,14 @@ class Series(Experiment[ConfigClass]):
     @overload
     def get_changing_fields(self, sep: str) -> set[str]: ...
 
-    def get_changing_fields(self, sep: str | None = None) -> set[tuple[Any, ...]] | set[str]:
-        keys: set = set()
+    def get_changing_fields(self, sep: str | None = None):
+        return changing_fields(self.series_spec, sep=sep)
 
-        if isinstance(self.series_spec, list):
-            for trial_update in self.series_spec:
-                for k, _ in flattened_items(trial_update, sep=sep):
-                    keys.add(k)
-
-        elif isinstance(self.series_spec, dict):
-            for k, _ in flattened_items(self.series_spec, sep=sep):
-                keys.add(k)
-
-        return keys
-
-    def get_trial_updates(self) -> Generator[dict, None, None]:
-        if isinstance(self.series_spec, list):
-            yield from self.series_spec
-        elif isinstance(self.series_spec, dict):
-            keys, values = zip(*flattened_items(self.series_spec, sep="."), strict=False)
-
-            for update_values in product(*values):
-                yield nest_items(zip(keys, update_values, strict=False))
-        else:
-            yield {}
+    def get_trial_updates(self) -> Iterator[dict]:
+        return iter_trial_updates(self.series_spec)
 
     def _derive_len(self) -> int:
-        if isinstance(self.series_spec, list):
-            return len(self.series_spec)
-        elif isinstance(self.series_spec, dict):
-            num_trials = 1
-            for _, values in flattened_items(self.series_spec):
-                num_trials *= len(values)
-            return num_trials
-        else:
-            return 1
+        return num_trials(self.series_spec)
 
     def __len__(self) -> int:
         if len(self.trials) != self._derive_len():
@@ -601,35 +558,9 @@ class Series(Experiment[ConfigClass]):
             return list(range(1, len(self) + 1))
 
         entries: TrialIndices | None = self.manifest.configuration.get("trial_indices", None)
+        return effective_indices(entries, len(self))
 
-        if not entries:
-            return list(range(1, len(self) + 1))
-
-        indices: list[Iterable[int]] = []
-
-        entry: TrialIndicesEntry
-        for entry in entries:
-            if isinstance(entry, int):
-                indices.append([entry])
-            else:
-                start, end = entry
-
-                if start is None:
-                    # Indices start at 1
-                    start = 1
-
-                if end is not None:
-                    # Ranges are inclusive
-                    end += 1
-
-                indices.append(range(*slice(start, end).indices(len(self) + 1)))
-
-        # Deduplicate (maintaining the insertion order)
-        return list(dict.fromkeys(chain.from_iterable(indices)))
-
-    def get_all_trials(
-        self, *, include_skipped: bool = False
-    ) -> Generator[Trial[ConfigClass], None, None]:
+    def get_all_trials(self, *, include_skipped: bool = False) -> Iterator[Trial[ConfigClass]]:
         assert self.trials is not None
 
         if not self.is_singular:
