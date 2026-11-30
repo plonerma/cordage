@@ -64,8 +64,6 @@ class Settings:
     param_name_output_dir: str = "output_dir"
     param_name_trial_object: str = "cordage_trial"
 
-    catch_exception: bool = True
-
     def __post_init__(self):
         super().__init__()
 

@@ -87,13 +87,11 @@ def test_multiple_runtime_exceptions(settings):
     assert "status: unknown" in repr(exp)
 
 
-def test_invalid_settings_exits_with_code_1():
-    """A settings resolution failure must not crash with NameError."""
+def test_invalid_settings_raise_cordage_error():
+    """A settings resolution failure raises a CordageError."""
 
     def func(config: Config):
         pass
 
-    with pytest.raises(SystemExit) as exc_info:
+    with pytest.raises(cordage.exceptions.CordageError):
         cordage.run(func, args=[], settings={"nonsense_field": 1})
-
-    assert exc_info.value.code == 1

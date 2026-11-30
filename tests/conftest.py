@@ -13,7 +13,6 @@ def settings(tmp_path: Path) -> Settings:
         {
             "output_dir_format": "experiment{collision_suffix}",
             "base_output_dir": tmp_path / "results",
-            "catch_exception": False,
         },
     )
 
