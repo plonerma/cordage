@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -96,6 +97,46 @@ def test_unserializable_return_value(settings, capsys):
 
     assert manifest.result is None
 
-    pattern = r"WARNING.+Cannot serialize .+SomeObject object"
+    pattern = r"WARNING.+Dropping non-serializable value at result .*SomeObject"
 
     assert re.search(pattern, captured.err, re.MULTILINE) is not None
+    assert "result" not in json.loads(manifest_path.read_text())
+
+
+def test_result_dropped_leaf_by_leaf(settings, capsys):
+    """Unserializable leaves are dropped, not written as null."""
+
+    class NotSerializable:
+        pass
+
+    def func(config: Config, cordage_trial):  # noqa: ARG001
+        return {
+            "keep": [1, "two", {"nested": "ok", "drop": NotSerializable()}],
+            "drop": NotSerializable(),
+            3: "non-string-key",
+        }
+
+    trial = cordage.run(func, args=[], settings=settings)
+    output = json.loads((trial.output_dir / "cordage.json").read_text())
+
+    assert output["result"]["keep"] == [1, "two", {"nested": "ok"}]
+    assert "drop" not in output["result"]
+    assert 3 not in output["result"]
+    assert "3" not in output["result"]
+
+    err = capsys.readouterr().err
+    assert "result.drop" in err
+    assert "result.keep[2].drop" in err
+
+
+def test_result_dropped_from_list(settings):
+    class NotSerializable:
+        pass
+
+    def func(config: Config, cordage_trial):  # noqa: ARG001
+        return [1, NotSerializable(), "two"]
+
+    trial = cordage.run(func, args=[], settings=settings)
+    output = json.loads((trial.output_dir / "cordage.json").read_text())
+
+    assert output["result"] == [1, "two"]

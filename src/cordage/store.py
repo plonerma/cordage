@@ -11,6 +11,7 @@ from typing import Any
 from cordage.manifest import Manifest
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.log import logger
+from cordage.utils.serialization import DROPPED, sanitize_for_json
 
 
 def manifest_path(output_dir: Path) -> Path:
@@ -31,8 +32,17 @@ def save_manifest(manifest: Manifest) -> None:
 
     path = manifest_path(manifest.output_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+
+    data = manifest.to_dict()
+    result = sanitize_for_json(data.get("result"), "result")
+    if result is DROPPED:
+        # the result itself is not serializable at all: drop the key
+        data.pop("result", None)
+    else:
+        data["result"] = result
+
     with atomic_write(path) as fp:
-        json.dump(manifest.to_dict(), fp, indent=4, default=invalid_obj_default)
+        json.dump(data, fp, indent=4, default=invalid_obj_default)
 
 
 def load_manifest(path: Path | str) -> Manifest:
@@ -57,7 +67,7 @@ def save_annotations(path: Path, annotations: dict[str, Any]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_write(path) as fp:
-        json.dump(annotations, fp, indent=4)
+        json.dump(sanitize_for_json(annotations, "annotations"), fp, indent=4)
 
 
 def load_annotations(path: Path) -> dict[str, Any]:

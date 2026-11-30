@@ -4,6 +4,7 @@ import dataclasses
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from enum import Enum
+from math import isfinite
 from os import PathLike
 from pathlib import Path
 from typing import Any, cast
@@ -14,6 +15,11 @@ import dacite.exceptions
 import cordage.exceptions
 from cordage.type_defs import ConfigClass
 from cordage.utils.dict_io import read_dict_from_file, write_dict_to_file
+from cordage.utils.log import logger
+
+# Sentinel for values that must be omitted entirely (e.g. a result
+# attribute that is not JSON-serializable at all).
+DROPPED = object()
 
 serialization_map: dict[type[Any], Callable[..., Any]] = {
     Path: str,
@@ -94,3 +100,46 @@ def to_dict(data: ConfigClass | Mapping) -> dict:
 def to_file(dataclass_instance, path: PathLike):
     """Write config to json, toml, or yaml file."""
     return write_dict_to_file(path, to_dict(dataclass_instance))
+
+
+def sanitize_for_json(value: Any, path: str = "result") -> Any:
+    """Recursively drop anything that is not JSON-serializable.
+
+    Dicts and lists are descended into; keys/items that cannot be
+    serialized are removed, and a warning naming the offending path and
+    type is logged for each dropped entry.
+
+    Returns DROPPED if the top-level value itself must be omitted.
+    """
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+
+    if isinstance(value, float):
+        if not isfinite(value):
+            logger.warning("Dropping non-finite float at %s", path)
+            return DROPPED
+        return value
+
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                logger.warning(
+                    "Dropping non-string key %r at %s (type %s)", key, path, type(key).__name__
+                )
+                continue
+            sanitized = sanitize_for_json(item, f"{path}.{key}")
+            if sanitized is not DROPPED:
+                out[key] = sanitized
+        return out
+
+    if isinstance(value, (list, tuple, set)):
+        out = []
+        for i, item in enumerate(value):
+            sanitized = sanitize_for_json(item, f"{path}[{i}]")
+            if sanitized is not DROPPED:
+                out.append(sanitized)
+        return out
+
+    logger.warning("Dropping non-serializable value at %s (type %s)", path, type(value).__name__)
+    return DROPPED
