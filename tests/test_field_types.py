@@ -56,7 +56,6 @@ def test_tuple_length_fields(settings, resources_path):
         cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-@pytest.mark.skip(reason="dacite currently does not properly support mixed tuples")
 def test_valid_mixed_tuple(settings, resources_path):
     def func(config: Config):
         pass
@@ -66,7 +65,6 @@ def test_valid_mixed_tuple(settings, resources_path):
     cordage.run(func, args=[str(config_file)], settings=settings)
 
 
-@pytest.mark.skip(reason="dacite currently does not properly support mixed tuples")
 def test_invalid_mixed_tuple(settings, resources_path):
     def func(config: Config):
         pass
@@ -154,14 +152,15 @@ def test_non_init_field_series(settings, resources_path):
     )
 
 
-@pytest.mark.skip(
-    reason="issue within dependency (see: https://github.com/konradhalas/dacite/issues/244 )"
-)
 def test_non_init_optional_field(settings):
+    # dacite#244 (fixed in 1.9.3): an init=False field with a
+    # default_factory must not be overwritten by from_dict. The sibling
+    # case (init=False with no default and an Optional type) is still
+    # unhandled upstream: dacite overwrites __post_init__ with None.
     @dataclass
     class NonInitConfig:
         a: int
-        b: float | None = field(init=False)
+        b: float | None = field(init=False, default_factory=lambda: 0.0)
 
         def __post_init__(self):
             self.b = float(self.a)

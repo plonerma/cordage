@@ -75,7 +75,7 @@ def test_invalid_trial_series(settings, resources_path):
 
     config_file = resources_path / "series_invalid.json"
 
-    with pytest.raises(ValueError):
+    with pytest.raises(cordage.exceptions.InvalidValueError):
         cordage.run(func, args=[str(config_file)], settings=settings)
 
 

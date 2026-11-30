@@ -59,6 +59,12 @@ def from_dict(data_class: type[ConfigClass], data: Mapping, *, strict: bool = Tr
         msg = f"Configuration incorrect: {e}."
         raise cordage.exceptions.CordageError(msg) from e
 
+    except ValueError as e:
+        # dacite passes raw values to type casts (`int("x")` etc.) and
+        # lets the resulting ValueError escape instead of a DaciteError.
+        msg = f"Configuration incorrect: {e}"
+        raise cordage.exceptions.InvalidValueError(msg) from e
+
 
 def from_file(config_cls: type[ConfigClass], path: PathLike, **kwargs) -> ConfigClass:
     data: Mapping = read_dict_from_file(path)

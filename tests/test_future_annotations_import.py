@@ -24,11 +24,15 @@ def test_future_annotations_import(settings):
     )
 
 
-@pytest.mark.skip
+@pytest.mark.skip(
+    reason="Not supported: annotations of classes defined inside a function are "
+    "strings under `from __future__ import annotations` and cannot be resolved "
+    "from module globals. This is a cordage limitation, not an upstream bug."
+)
 def test_future_annotations_import_hidden_config(settings):
-    """This test case would fail due to cordage being unable to recover
-    HiddenConfig: It's a string due `from __future__ import annotations`
-    and not in the module since it's defined only within the function.
+    """A class defined inside a function cannot be resolved from module
+    globals, so its annotations (strings under PEP 563)
+    stay unresolvable.
     """
 
     @dataclass
