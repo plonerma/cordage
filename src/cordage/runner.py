@@ -12,7 +12,6 @@ import sys
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from itertools import count
-from math import floor, log10
 from os import getpid
 from pathlib import Path
 from traceback import format_exception
@@ -210,13 +209,9 @@ def create_output_dir(experiment: "Experiment") -> Path:
         return experiment.output_dir
 
     tried_paths: set[Path] = set()
-    suffix = ""
 
     for i in count(1):
-        if i > 1:
-            level = floor(log10(i) / 2) + 1
-            suffix = "_" * level + str(i).zfill(2 * level)
-
+        suffix = "" if i == 1 else f"_{i}"
         path = experiment.settings.base_output_dir / experiment.settings.output_dir_format.format(
             **experiment.manifest.__dict__,
             collision_suffix=suffix,

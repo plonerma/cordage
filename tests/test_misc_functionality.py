@@ -42,10 +42,10 @@ def test_trial_id_collision(settings):
     for _ in range(1010):
         cordage.run(func, args=[], settings=settings)
 
-    assert str(trial_store[7].output_dir).endswith("_08")
+    assert str(trial_store[7].output_dir).endswith("_8")
     assert str(trial_store[42].output_dir).endswith("_43")
-    assert str(trial_store[123].output_dir).endswith("__0124")
-    assert str(trial_store[1009].output_dir).endswith("__1010")
+    assert str(trial_store[123].output_dir).endswith("_124")
+    assert str(trial_store[1009].output_dir).endswith("_1010")
 
 
 @pytest.mark.timeout(1)
