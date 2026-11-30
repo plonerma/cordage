@@ -11,6 +11,7 @@ from typing import Any
 
 from cordage.manifest import Manifest
 from cordage.utils.atomic_io import atomic_write
+from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.log import logger
 from cordage.utils.serialization import DROPPED, sanitize_for_json
 
@@ -51,8 +52,7 @@ def load_manifest(path: str | PathLike) -> Manifest:
     if path.suffix != ".json":
         path = path / "cordage.json"
 
-    with path.open("r", encoding="utf-8") as fp:
-        manifest = Manifest.from_dict(json.load(fp))
+    manifest = Manifest.from_dict(read_dict_from_file(path))
 
     if manifest.output_dir != path.parent:
         logger.info(

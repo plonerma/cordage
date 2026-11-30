@@ -10,5 +10,9 @@ class InvalidValueError(CordageError):
     pass
 
 
+class DecodingError(CordageError):
+    pass
+
+
 class SeriesSpecError(CordageError):
     pass

@@ -32,7 +32,7 @@ def test_unknown_extensions(tmp_path):
     with pytest.raises(RuntimeError):
         to_file(config, path)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(cordage.exceptions.DecodingError):
         from_file(Config, path)
 
 

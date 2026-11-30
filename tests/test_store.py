@@ -3,7 +3,10 @@
 import json
 from dataclasses import dataclass
 
+import pytest
+
 import cordage
+from cordage.exceptions import CordageError, DecodingError
 from cordage.manifest import Manifest
 from cordage.settings import Settings
 from cordage.store import (
@@ -92,3 +95,29 @@ def test_experiment_annotations_survive_run(settings):
     exp.save_annotations()
 
     assert json.loads((exp.output_dir / "annotations.json").read_text())["tags"] == ["my-tag"]
+
+
+def test_load_manifest_invalid_json(tmp_path):
+    path = tmp_path / "cordage.json"
+    path.write_text("{ not json ]")
+
+    with pytest.raises(DecodingError) as exc_info:
+        load_manifest(path)
+
+    assert "cordage.json" in str(exc_info.value)
+
+
+def test_load_manifest_non_mapping_json(tmp_path):
+    path = tmp_path / "cordage.json"
+    path.write_text("[1, 2, 3]")
+
+    with pytest.raises(DecodingError):
+        load_manifest(path)
+
+
+def test_load_manifest_missing_file(tmp_path):
+    with pytest.raises(CordageError) as exc_info:
+        load_manifest(tmp_path / "does_not_exist.json")
+
+    assert "does_not_exist.json" in str(exc_info.value)
+    assert not isinstance(exc_info.value, DecodingError)
