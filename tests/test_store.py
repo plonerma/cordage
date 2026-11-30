@@ -1,0 +1,94 @@
+"""Tests for cordage.store (manifest/annotation persistence)."""
+
+import json
+from dataclasses import dataclass
+
+import cordage
+from cordage.manifest import Manifest
+from cordage.settings import Settings
+from cordage.store import (
+    load_annotations,
+    load_manifest,
+    manifest_path,
+    save_annotations,
+    save_manifest,
+)
+
+
+def test_manifest_roundtrip(tmp_path):
+    out = tmp_path / "run"
+    manifest = Manifest(
+        function="train",
+        settings=Settings(base_output_dir=tmp_path),
+        configuration={"a": 1},
+        output_dir=out,
+    )
+    save_manifest(manifest)
+
+    loaded = load_manifest(manifest_path(out))
+    assert loaded.function == "train"
+    assert loaded.configuration == {"a": 1}
+    assert loaded.output_dir == out
+
+
+def test_load_manifest_accepts_directory(tmp_path):
+    out = tmp_path / "run"
+    manifest = Manifest(
+        function="train",
+        settings=Settings(base_output_dir=tmp_path),
+        configuration={},
+        output_dir=out,
+    )
+    save_manifest(manifest)
+
+    loaded = load_manifest(out)
+    assert loaded.function == "train"
+
+
+def test_load_annotations_missing(tmp_path):
+    assert load_annotations(tmp_path / "annotations.json") == {}
+
+
+def test_load_annotations_invalid_json(tmp_path, caplog):
+    path = tmp_path / "annotations.json"
+    path.write_text("{ not json")
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        assert load_annotations(path) == {}
+
+    assert "annotations" in caplog.text.lower()
+
+
+def test_load_annotations_non_dict(tmp_path):
+    path = tmp_path / "annotations.json"
+    path.write_text("[1, 2, 3]")
+
+    assert load_annotations(path) == {}
+
+
+def test_annotations_roundtrip(tmp_path):
+    path = tmp_path / "annotations.json"
+    save_annotations(path, {"comment": "hello", "tags": ["a", "b"]})
+    assert load_annotations(path) == {"comment": "hello", "tags": ["a", "b"]}
+
+
+def test_save_annotations_leaves_no_tmp_files(tmp_path):
+    path = tmp_path / "annotations.json"
+    save_annotations(path, {"comment": "x"})
+    assert [p.name for p in tmp_path.iterdir()] == ["annotations.json"]
+
+
+def test_experiment_annotations_survive_run(settings):
+    @dataclass
+    class Config:
+        a: int = 1
+
+    def func(config: Config):
+        pass
+
+    exp = cordage.run(func, args=[], settings=settings)
+    exp.add_tag("my-tag")
+    exp.comment = "hello #world"
+    exp.save_annotations()
+
+    assert json.loads((exp.output_dir / "annotations.json").read_text())["tags"] == ["my-tag"]

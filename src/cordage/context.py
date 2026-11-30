@@ -25,7 +25,7 @@ from cordage.run_stack import track_experiment
 from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
 from cordage.type_defs import ConfigClass, Status, TrialIndices
-from cordage.utils.fileio import read_dict_from_file
+from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.log import logger
 from cordage.utils.nested import nest_items, nested_update
 from cordage.utils.type_resolution import resolve_type_annotations

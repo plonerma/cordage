@@ -24,7 +24,9 @@ except ImportError:
     colorlog = None
 
 
-from cordage.manifest import Annotatable, Manifest
+from cordage.annotations import AnnotationsMixin
+from cordage.manifest import Manifest
+from cordage.store import load_manifest, manifest_path, save_manifest
 from cordage.type_defs import ConfigClass, Status, TrialIndices, TrialIndicesEntry
 from cordage.utils.log import logger
 from cordage.utils.nested import flattened_items, nest_items, nested_update
@@ -32,12 +34,55 @@ from cordage.utils.serialization import from_dict
 from cordage.utils.type_resolution import config_output_dir_type
 
 
-class Experiment(Annotatable, Generic[ConfigClass]):
-    def __init__(self, *args, config_cls: type[ConfigClass] | None = None, **kwargs):
-        super().__init__(*args, **kwargs)
+class Experiment(AnnotationsMixin, Generic[ConfigClass]):
+    def __init__(
+        self,
+        manifest: Manifest | None = None,
+        /,
+        config_cls: type[ConfigClass] | None = None,
+        **manifest_fields,
+    ):
+        super().__init__()
+
+        if manifest is not None:
+            if manifest_fields:
+                msg = "Pass either a Manifest or keyword arguments, not both."
+                raise TypeError(msg)
+            self.manifest = manifest
+        else:
+            self.manifest = Manifest(**manifest_fields)
 
         self.config_cls: type[ConfigClass] | None = config_cls
         self.log_handlers: list[logging.Handler] = []
+
+    @property
+    def settings(self):
+        return self.manifest.settings
+
+    @property
+    def output_dir(self) -> Path:
+        if self.manifest.output_dir is None:
+            msg = f"{self.__class__.__name__} has not been started yet."
+            raise RuntimeError(msg)
+        return self.manifest.output_dir
+
+    @property
+    def parent_dir(self) -> Path | None:
+        return self.manifest.parent_dir
+
+    def set_output_dir(self, path: Path):
+        self.manifest.output_dir = path
+
+    @property
+    def manifest_path(self):
+        return manifest_path(self.output_dir)
+
+    def save_manifest(self):
+        save_manifest(self.manifest)
+
+    @classmethod
+    def load_manifest(cls, path):
+        return load_manifest(path)
 
     def __repr__(self):
         if self.manifest.output_dir is not None:

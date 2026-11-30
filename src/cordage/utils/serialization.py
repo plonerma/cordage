@@ -13,7 +13,7 @@ import dacite.exceptions
 
 import cordage.exceptions
 from cordage.type_defs import ConfigClass
-from cordage.utils.fileio import read_dict_from_file, write_dict_to_file
+from cordage.utils.dict_io import read_dict_from_file, write_dict_to_file
 
 serialization_map: dict[type[Any], Callable[..., Any]] = {
     Path: str,
