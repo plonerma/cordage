@@ -1,0 +1,63 @@
+"""Config-file loading must fail with CordageError, never with a raw
+third-party exception (TomlDecodeError, yaml parser errors, JSONDecodeError,
+OSError, ...) and never with an unrelated AttributeError/TypeError.
+"""
+
+import pytest
+from config_classes import SimpleConfig
+
+import cordage
+
+
+def run_with_config(tmp_path, settings, name, content):
+    path = tmp_path / name
+    path.write_text(content)
+
+    def func(config: SimpleConfig):
+        pass
+
+    cordage.run(func, args=[str(path)], settings=settings)
+
+
+def test_malformed_toml_raises_cordage_error(settings, tmp_path):
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        run_with_config(tmp_path, settings, "bad.toml", "a = [unclosed\n")
+    assert "bad.toml" in str(exc_info.value)
+
+
+def test_malformed_yaml_raises_cordage_error(settings, tmp_path):
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        run_with_config(tmp_path, settings, "bad.yaml", "a: [unclosed\n  b: [\n")
+    assert "bad.yaml" in str(exc_info.value)
+
+
+def test_malformed_json_raises_cordage_error(settings, tmp_path):
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        run_with_config(tmp_path, settings, "bad.json", "{ not json ]")
+    assert "bad.json" in str(exc_info.value)
+
+
+def test_empty_yaml_config_raises_cordage_error(settings, tmp_path):
+    # An empty YAML document parses to None, which must not leak downstream
+    # as an AttributeError/TypeError from the dict handling.
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        run_with_config(tmp_path, settings, "empty.yaml", "")
+    assert "empty.yaml" in str(exc_info.value)
+
+
+def test_missing_config_file_raises_cordage_error(settings, tmp_path):
+    def func(config: SimpleConfig):
+        pass
+
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        cordage.run(func, args=[str(tmp_path / "does_not_exist.toml")], settings=settings)
+    assert "does_not_exist.toml" in str(exc_info.value)
+
+
+def test_config_path_is_a_directory_raises_cordage_error(settings, tmp_path):
+    def func(config: SimpleConfig):
+        pass
+
+    with pytest.raises(cordage.exceptions.CordageError) as exc_info:
+        cordage.run(func, args=[str(tmp_path)], settings=settings)
+    assert str(tmp_path) in str(exc_info.value)
