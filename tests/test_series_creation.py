@@ -121,8 +121,6 @@ def test_partial_series_execution(settings, resources_path, expected_trials, arg
         (" 6", 6),
         ("7 ", 7),
         (" 4 ", 4),
-        ("7 ", 7),
-        (" 6", 6),
         ("2-78", (2, 78)),
         ("5-", (5, None)),
         ("-8", (None, 8)),

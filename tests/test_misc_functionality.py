@@ -32,24 +32,25 @@ def test_timing(settings):
     assert manifest.status == "complete"
 
 
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(2)
 def test_trial_id_collision(settings):
-    trial_store: list[cordage.Trial] = []
+    # Pre-create the default dir and 1009 collisions; the next run
+    # must pick `experiment_1011`.
+    base = settings.base_output_dir
+    (base / "experiment").mkdir(parents=True)
+    for i in range(2, 1011):
+        (base / f"experiment_{i}").mkdir()
 
-    def func(config: SimpleConfig, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
-        trial_store.append(cordage_trial)
+    def func(config: SimpleConfig):
+        pass
 
-    for _ in range(1010):
-        cordage.run(func, args=[], settings=settings)
+    trial = cordage.run(func, args=[], settings=settings)
 
-    assert str(trial_store[7].output_dir).endswith("_8")
-    assert str(trial_store[42].output_dir).endswith("_43")
-    assert str(trial_store[123].output_dir).endswith("_124")
-    assert str(trial_store[1009].output_dir).endswith("_1010")
+    assert trial.output_dir == base / "experiment_1011"
 
 
 @pytest.mark.timeout(1)
-def test_function_context_from_configuration(settings):
+def test_from_configuration(settings):
     def func(config: SimpleConfig):
         pass
 
@@ -67,7 +68,7 @@ def test_function_context_from_configuration(settings):
 
 
 @pytest.mark.timeout(1)
-def test_output_dir_path_correction(monkeypatch, tmp_path):
+def test_all_from_path_with_relative_path(monkeypatch, tmp_path):
     def func(config: SimpleConfig):
         pass
 

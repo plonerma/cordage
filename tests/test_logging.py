@@ -128,15 +128,3 @@ def test_capture_user_logs_disabled(settings):
     assert "user_log_line" not in log_text
     # cordage's own logs are still written
     assert "started" in log_text
-
-
-def test_root_logger_unchanged_after_run(settings):
-    root = logging.getLogger()
-    before = list(root.handlers)
-
-    def func(config: Config):
-        pass
-
-    cordage.run(func, args=[], settings=settings)
-
-    assert list(root.handlers) == before

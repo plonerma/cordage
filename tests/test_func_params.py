@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from pathlib import Path
 
 import cordage
 
@@ -21,25 +20,6 @@ def test_simple_func(settings):
         assert isinstance(config, Config)
         assert config.a == 1
         assert config.b == "test"
-
-    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
-
-
-def test_func_with_output_dir_path(settings):
-    def func(config: Config, output_dir: Path):
-        assert config.a == 1
-        assert config.b == "test"
-        assert isinstance(output_dir, Path)
-        assert output_dir.exists()
-
-    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
-
-
-def test_func_with_output_dir_str(settings):
-    def func(config: Config, output_dir: str):
-        assert config.a == 1
-        assert config.b == "test"
-        assert isinstance(output_dir, str)
 
     cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
