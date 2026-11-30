@@ -5,6 +5,7 @@ import pytest
 from config_classes import LongConfig, SimpleConfig
 
 import cordage
+from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ def test_unresolvable_annotation_is_excluded_from_cli(settings):
     def func(config: BrokenConfig):
         raise NotImplementedError
 
-    context = cordage.FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
 
     help_text = context.argument_parser.format_help()
     assert "--a" in help_text

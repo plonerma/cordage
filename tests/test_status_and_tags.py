@@ -6,6 +6,7 @@ from config_classes import NestedConfig as Config
 
 import cordage
 from cordage import Experiment
+from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ def test_aborted_trial(settings):
         if config.a == 1:
             raise KeyboardInterrupt()
 
-    context = cordage.FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
 
     trial = context.parse_args(["--a", "2"])
     context.execute(trial)

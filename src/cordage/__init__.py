@@ -6,9 +6,9 @@ from os import PathLike
 from typing import TYPE_CHECKING
 
 from cordage import exceptions
-from cordage.context import FunctionContext
 from cordage.experiment import Experiment, Series, Trial
 from cordage.manifest import Manifest
+from cordage.runner import RunContext
 from cordage.settings import Settings, resolve_settings
 from cordage.type_defs import Status
 
@@ -31,7 +31,7 @@ def run(
     try:
         effective_settings = replace(resolve_settings(settings), **kw)
 
-        context = FunctionContext(
+        context = RunContext(
             func,
             description=description,
             config_cls=config_cls,
@@ -52,7 +52,6 @@ def run(
 
 __all__ = [
     "Experiment",
-    "FunctionContext",
     "Manifest",
     "Series",
     "Settings",

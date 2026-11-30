@@ -7,6 +7,7 @@ from config_classes import SimpleConfig as Config
 
 import cordage
 from cordage import Series
+from cordage.runner import RunContext
 
 
 @pytest.mark.timeout(1)
@@ -88,7 +89,7 @@ def test_context_manager_returns_experiment(settings):
     def func(config: Config):
         pass
 
-    context = cordage.FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
     exp = context.parse_args([])
 
     with exp as entered:

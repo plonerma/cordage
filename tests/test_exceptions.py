@@ -4,6 +4,7 @@ import pytest
 from config_classes import SimpleConfig as Config
 
 import cordage
+from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ def test_exception_logging(settings):
         msg = "Exception42"
         raise SomeSpecificError(msg)
 
-    context = cordage.FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
     trial = context.parse_args([])
 
     with pytest.raises(SomeSpecificError):
@@ -60,7 +61,7 @@ def test_function_invalid_object_to_execute(settings):
     def func(config: Config):
         pass
 
-    context = cordage.FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
 
     with pytest.raises(TypeError) as e_info:
         context.execute(object())  # type: ignore

@@ -4,7 +4,8 @@ import pytest
 from config_classes import SimpleConfig
 
 import cordage
-from cordage import Experiment, FunctionContext, Series, Trial
+from cordage import Experiment, Series, Trial
+from cordage.runner import RunContext
 
 
 @pytest.mark.timeout(2)
@@ -52,7 +53,7 @@ def test_function_context_from_configuration(settings):
     def func(config: SimpleConfig):
         pass
 
-    context = FunctionContext(func, settings=settings)
+    context = RunContext(func, settings=settings)
 
     trial = context.from_configuration(config=SimpleConfig())
 
