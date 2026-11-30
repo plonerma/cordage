@@ -9,7 +9,6 @@ async tasks, and no module-level global needs importing by user code.
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -22,13 +21,6 @@ def current_experiment() -> "Experiment | None":
     """Return the innermost currently running experiment, or None."""
     stack = _stack.get()
     return stack[-1] if stack else None
-
-
-def current_output_dir() -> Path | None:
-    """Return the output directory of the innermost running
-    experiment, or None."""
-    experiment = current_experiment()
-    return experiment.output_dir if experiment is not None else None
 
 
 @contextmanager
