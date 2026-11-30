@@ -95,7 +95,9 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
 
 
 def get_nested_field(dataclass_instance, field_name: str) -> Any:
-    assert dataclasses.is_dataclass(dataclass_instance)
+    if not dataclasses.is_dataclass(dataclass_instance):
+        msg = f"Expected a dataclass instance, got {dataclass_instance!r}"
+        raise TypeError(msg)
 
     value = dataclass_instance
 

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
-from cordage.exceptions import InvalidValueError
+from cordage.exceptions import CordageError, InvalidValueError
 from cordage.run_stack import track_experiment
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.dict_io import read_dict_from_file
@@ -137,9 +137,9 @@ def build_func_kwargs(
     func_kw: dict[str, Any] = {}
 
     for name, param in func_parameters.items():
-        assert param.kind != param.POSITIONAL_ONLY, (
-            "Cordage currently does not support positional only parameters."
-        )
+        if param.kind == param.POSITIONAL_ONLY:
+            msg = f"Cordage does not support positional-only parameters (`{name}`)."
+            raise TypeError(msg)
 
         if name == settings.param_name_config:
             # pass the configuration
@@ -250,10 +250,16 @@ def start_experiment(experiment: "Experiment") -> None:
 
     Set start time, create output directory, registers run, etc.
     """
-    assert experiment.config_cls is not None
-    assert not experiment.status.has_started, (
-        f"{type(experiment).__name__} has already been started."
-    )
+    if experiment.config_cls is None:
+        msg = (
+            f"Cannot start a {type(experiment).__name__} without a configuration "
+            "class. Pass a dataclass-annotated function or `config_cls`."
+        )
+        raise CordageError(msg)
+
+    if experiment.status.has_started:
+        msg = f"{type(experiment).__name__} has already been started."
+        raise CordageError(msg)
     experiment.manifest.start_time = datetime.now(timezone.utc).astimezone()
     experiment.manifest.status = Status.RUNNING
     experiment.manifest.additional_info["process_id"] = getpid()
@@ -493,7 +499,9 @@ class RunContext:
         _usage = "Either pass `config` or `base_config` and `series_spec`"
 
         if config is not None:
-            assert base_config is None and series_spec is None and trial_indices is None, _usage
+            if base_config is not None or series_spec is not None or trial_indices is not None:
+                msg = "Pass either `config` or `base_config` and `series_spec`, not both."
+                raise ValueError(msg)
 
             trial: Trial = Trial(
                 function=self.func_name,
@@ -507,7 +515,8 @@ class RunContext:
             return trial
 
         else:
-            assert base_config is not None and series_spec is not None
+            if base_config is None or series_spec is None:
+                raise ValueError(_usage)
 
             series: Series = Series(
                 function=self.func_name,

@@ -119,7 +119,9 @@ class RunParser:
 
         # If the field is also a dataclass, recurse (nested config)
         if dataclasses.is_dataclass(arg_type):
-            assert isinstance(arg_type, type)
+            if not isinstance(arg_type, type):
+                msg = f"Cannot build CLI options for non-class dataclass annotation: {arg_type!r}"
+                raise TypeError(msg)
             self.arg_group_config.add_argument(
                 f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH", **kw
             )

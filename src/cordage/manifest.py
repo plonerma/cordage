@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from cordage.exceptions import CordageError
 from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.serialization import (
@@ -34,7 +35,9 @@ class Manifest:
 
     @property
     def duration(self):
-        assert self.end_time is not None and self.start_time is not None
+        if self.end_time is None or self.start_time is None:
+            msg = "duration is only available after the experiment has finished."
+            raise CordageError(msg)
 
         return self.end_time - self.start_time
 

@@ -150,9 +150,9 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
     def load_data(self):
         """Synchronize to existing output directory."""
-        assert self.manifest.output_dir is not None, (
-            f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
-        )
+        if self.manifest.output_dir is None:
+            msg = f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
+            raise RuntimeError(msg)
 
         if self.manifest.output_dir.exists():
             manifest = self.load_manifest(self.manifest.output_dir)
@@ -322,7 +322,12 @@ class Series(Experiment[ConfigClass]):
     ):
         self.trials = []
         if manifest is not None:
-            assert len(kw) == 0 and base_config is None and series_spec is None
+            if len(kw) != 0 or base_config is not None or series_spec is not None:
+                msg = (
+                    "If a Manifest is provided, `base_config`, `series_spec` "
+                    "and additional keywords cannot be set."
+                )
+                raise TypeError(msg)
             super().__init__(manifest, config_cls=config_cls)
         else:
             series_spec = normalize_series_spec(series_spec)
@@ -447,7 +452,9 @@ class Series(Experiment[ConfigClass]):
         trial_manifest = self.manifest.replace(**fields_to_update)
 
         if additional_info is not None:
-            assert isinstance(additional_info, dict)
+            if not isinstance(additional_info, dict):
+                msg = f"additional_info must be a dict, got {type(additional_info).__name__}"
+                raise TypeError(msg)
             trial_manifest.additional_info.update(additional_info)
 
         return Trial(trial_manifest, config_cls=self.config_cls)
