@@ -24,7 +24,7 @@ classifiers = [
 dependencies = [
   "docstring_parser",
   "colorlog",
-  "dacite",
+  "dacite>=1.9.3",
   "toml",
   "ruamel.yaml",
 ]
