@@ -3,7 +3,7 @@
 This document describes how to set up a development environment, what
 contributions should look like, and how the process works.
 
-Cordage is in early development (pre-1.0). Expect occasional breaking changes.
+Cordage is in early development (pre-0.1). Expect occasional breaking changes.
 
 ## Ways to contribute
 

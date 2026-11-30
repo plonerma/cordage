@@ -82,5 +82,5 @@ def test_multiple_runtime_exceptions(settings):
         log.info(str(exp.output_dir))
 
     # An experiment that has been created, but not started, should have
-    # unkown status
-    assert "status: unkown" in repr(exp)
+    # unknown status
+    assert "status: unknown" in repr(exp)

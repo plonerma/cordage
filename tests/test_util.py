@@ -24,10 +24,10 @@ def test_different_extensions(tmp_path, extension):
     assert from_file(Config, path) == config
 
 
-def test_unkown_extensions(tmp_path):
+def test_unknown_extensions(tmp_path):
     config = Config(a=10, b="20")
 
-    path = tmp_path / "data.unkown"
+    path = tmp_path / "data.unknown"
 
     with pytest.raises(RuntimeError):
         to_file(config, path)

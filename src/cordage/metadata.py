@@ -26,7 +26,7 @@ class Metadata:
     configuration: dict[str, Any]
 
     output_dir: Path | None = None
-    status: Status = Status.UNKOWN
+    status: Status = Status.UNKNOWN
 
     start_time: datetime | None = None
     end_time: datetime | None = None

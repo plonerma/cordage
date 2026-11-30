@@ -16,7 +16,7 @@ TrialIndices = list[TrialIndicesEntry]
 
 
 class Status(str, Enum):
-    UNKOWN = "unkown"
+    UNKNOWN = "unknown"
     PENDING = "pending"
     RUNNING = "running"
     COMPLETE = "complete"
@@ -30,4 +30,4 @@ class Status(str, Enum):
     @property
     def has_started(self):
         """Whether the experiment has started (is not pending)."""
-        return self not in (self.UNKOWN, self.PENDING)
+        return self not in (self.UNKNOWN, self.PENDING)

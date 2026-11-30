@@ -505,7 +505,7 @@ class Series(Experiment[ConfigClass]):
             "output_dir": None,
             "configuration": {},
             "additional_info": {},
-            "status": Status.UNKOWN,
+            "status": Status.UNKNOWN,
             "parent_dir": None,
             **kw,
         }

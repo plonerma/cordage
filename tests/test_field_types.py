@@ -193,7 +193,7 @@ def test_str_enum(settings):
     cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
 
 
 def test_enum(settings):
@@ -212,7 +212,7 @@ def test_enum(settings):
     cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
 
 
 def test_optional(settings):
@@ -226,7 +226,7 @@ def test_optional(settings):
     cordage.run(f, ["--a", "1"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--a", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--a", "unknown"], config_only=True, settings=settings)
 
 
 def test_string_literal_union(settings):
@@ -240,7 +240,7 @@ def test_string_literal_union(settings):
     cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
 def test_string_literal_set(settings):
@@ -254,7 +254,7 @@ def test_string_literal_set(settings):
     cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
 def test_mixed_literal(settings):
@@ -279,7 +279,7 @@ def test_optional_literal(settings):
     cordage.run(f, [], config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unkown"], config_only=True, settings=settings)
+        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
 
 
 def test_union(settings, capfd):
