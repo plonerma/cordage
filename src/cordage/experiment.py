@@ -320,6 +320,7 @@ class Series(Experiment[ConfigClass]):
         config_cls=None,
         **kw,
     ):
+        self.trials = []
         if manifest is not None:
             assert len(kw) == 0 and base_config is None and series_spec is None
             super().__init__(manifest, config_cls=config_cls)
@@ -339,6 +340,11 @@ class Series(Experiment[ConfigClass]):
         validate_series_config(self.manifest.configuration)
         validate_series_spec(self.series_spec)
         self.make_all_trials()
+
+        # if the series was loaded from disk, propagate its output
+        # dir to the trials (fresh series get it via set_output_dir)
+        if self.manifest.output_dir is not None:
+            self.set_output_dir(self.manifest.output_dir)
 
         if not self.is_singular:
             validate_trial_indices(self.manifest.configuration.get("trial_indices"), len(self))
@@ -363,6 +369,26 @@ class Series(Experiment[ConfigClass]):
     @property
     def is_singular(self):
         return self.series_spec is None
+
+    def set_output_dir(self, path: Path):
+        super().set_output_dir(path)
+
+        if not self.trials:
+            return
+
+        if self.is_singular:
+            # the single trial represents the series itself
+            self.trials[0].manifest.output_dir = path
+            return
+
+        if self.settings.zero_pad_trial_output_dir:
+            width = floor(log10(len(self.trials))) + 1
+            sub_dirs = (str(i).zfill(width) for i in range(1, len(self.trials) + 1))
+        else:
+            sub_dirs = (str(i) for i in range(1, len(self.trials) + 1))
+
+        for trial, sub_dir in zip(self.trials, sub_dirs, strict=True):
+            trial.manifest.output_dir = path / sub_dir
 
     def __enter__(self):
         for i, trial in enumerate(self.trials, start=1):
@@ -471,13 +497,7 @@ class Series(Experiment[ConfigClass]):
 
         if not self.is_singular:
             for i in self.get_effective_indices(include_skipped=include_skipped):
-                trial = self.trials[i - 1]
-                if self.settings.zero_pad_trial_output_dir:
-                    trial_subdir = str(i).zfill(floor(log10(len(self))) + 1)
-                else:
-                    trial_subdir = str(i)
-                trial.manifest.output_dir = self.output_dir / trial_subdir
-                yield trial
+                yield self.trials[i - 1]
 
         else:
             assert len(self.trials) == 1

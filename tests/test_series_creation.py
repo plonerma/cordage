@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import pytest
 from config_classes import NestedConfig as Config
+from config_classes import SimpleConfig
 
 import cordage
 from cordage import Series
@@ -168,3 +169,21 @@ def test_out_of_range_trial_index_raises(settings, resources_path):
 
     with pytest.raises(SeriesSpecError):
         cordage.run(func, args=[str(config_file), "--trial-index", "4"], settings=settings)
+
+
+def test_trial_output_dirs_stable_across_iterations(settings, resources_path):
+    def func(config: SimpleConfig, cordage_trial: cordage.Trial):
+        pass
+
+    series = cordage.run(
+        func, args=[str(resources_path / "series_simple.yaml")], settings=settings
+    )
+
+    assert isinstance(series, Series)
+    dirs_first = [trial.output_dir for trial in series]
+    assert all(d is not None for d in dirs_first)
+    assert all(d.parent == series.output_dir for d in dirs_first)
+
+    # iterating again must not reassign the output directories
+    dirs_second = [trial.output_dir for trial in series]
+    assert dirs_first == dirs_second
