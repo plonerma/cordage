@@ -55,7 +55,7 @@ def load_manifest(path: Path | str) -> Manifest:
 
     if manifest.output_dir != path.parent:
         logger.info(
-            "Output dir is not correct anymore. Changing it to the actual directory"
+            "Output dir is not correct anymore. Changing it to the actual directory "
             f"({manifest.output_dir} -> {path.parent})"
         )
         manifest.output_dir = path.parent
