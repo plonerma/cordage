@@ -49,9 +49,26 @@ This second example will execute the experiment 4 times:
 
 ## Output directory (optional)
 
-Cordage creates an output directory for each experiment based on the configured pattern
-(`output_dir_format`, default `results/<year-month>/<timestamp>`) and stores the run's
+Cordage creates an output directory for each experiment based on `output_dir_format`
+(default `"{start_time:%Y-%m}/{start_time:%Y-%m-%d_%H-%M-%S}{collision_suffix}"`,
+e.g. `results/2026-11/2026-11-30_15-52-54`) and stores the run's
 manifest (`cordage.json`), its logs, and any annotations there.
+
+`output_dir_format` is a Python format string, evaluated when the experiment
+starts. Exactly three placeholders are supported (validated when the settings
+are created):
+
+- `{start_time:FMT}` — start time; `FMT` is a `strftime` format, e.g.
+  `{start_time:%Y-%m-%d}`
+- `{function}` — name of the wrapped function
+- `{collision_suffix}` — `_2`, `_3`, … if the directory already exists (empty otherwise)
+
+Any other placeholder is rejected when the settings are created.
+
+For a series, each trial gets a subdirectory named after its 1-based index
+(`1`, `2`, …). Set `zero_pad_trial_output_dir = true` to pad the indices to
+the width of the largest one (`01`…`09`, `10`, …) so lexicographic order
+matches numeric order.
 
 If logging is enabled (see below), the log files are automatically saved here.
 
