@@ -1,14 +1,10 @@
 import logging
-import shutil
 from collections.abc import Iterator
 from copy import deepcopy
-from datetime import datetime, timezone
-from itertools import count
 from json.decoder import JSONDecodeError
 from math import floor, log10
-from os import PathLike, getpid
+from os import PathLike
 from pathlib import Path
-from traceback import format_exception
 from typing import (
     Any,
     Generic,
@@ -20,7 +16,12 @@ from dacite import DaciteError
 
 from cordage.annotations import AnnotationsMixin
 from cordage.manifest import Manifest
-from cordage.runner import setup_logging, teardown_logging
+from cordage.runner import (
+    create_output_dir,
+    end_experiment,
+    handle_exception,
+    start_experiment,
+)
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -116,35 +117,17 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
         Set start time, create output directory, registers run, etc.
         """
-        assert self.config_cls is not None
-        assert not self.status.has_started, f"{self.__class__.__name__} has already been started."
-        self.manifest.start_time = datetime.now(timezone.utc).astimezone()
-        self.manifest.status = Status.RUNNING
-        self.manifest.additional_info["process_id"] = getpid()
-        self.create_output_dir()
-        self.save_manifest()
-        self.save_annotations()
-        setup_logging(self)
+        start_experiment(self)
 
     def end(self, status: Status):
         """End the execution of an experiment.
 
         Write manifest, close logs, etc.
         """
-        self.manifest.end_time = datetime.now(timezone.utc).astimezone()
-        self.manifest.status = status
-        self.save_manifest()
-        self.save_annotations()
-        teardown_logging(self)
+        end_experiment(self, status)
 
     def handle_exception(self, exc_type, exc_value, traceback):
-        traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
-
-        logger.exception("", exc_info=(exc_type, exc_value, traceback))
-        self.manifest.additional_info["exception"] = {
-            "short": repr(exc_value),
-            "traceback": traceback_string,
-        }
+        handle_exception(self, exc_type, exc_value, traceback)
 
     def __enter__(self):
         self.start()
@@ -248,45 +231,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         return sorted(experiments, key=lambda exp: exp.output_dir)
 
     def create_output_dir(self):
-        if self.manifest.output_dir is not None:
-            self.output_dir.mkdir(parents=True, exist_ok=True)
-            self.set_output_dir(self.output_dir)
-            return self.output_dir
-
-        tried_paths: set[Path] = set()
-        suffix = ""
-
-        for i in count(1):
-            if i > 1:
-                level = floor(log10(i) / 2) + 1
-                suffix = "_" * level + str(i).zfill(2 * level)
-
-            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
-                **self.manifest.__dict__,
-                collision_suffix=suffix,
-            )
-
-            if path in tried_paths:
-                # suffix was already tried: assume that further tries
-                # wont resolve this collision
-                msg = f"Path {path} does already exist - collision could not be avoided."
-                raise RuntimeError(msg)
-
-            try:
-                path.mkdir(parents=True, exist_ok=False)
-                self.set_output_dir(path)
-                return path
-            except FileExistsError:
-                if self.settings.overwrite_existing:
-                    logger.warning(
-                        "Path %s already exists. Replacing directory with new one.", str(path)
-                    )
-                    shutil.rmtree(path)
-                    path.mkdir(parents=True)
-                    self.set_output_dir(path)
-                    return path
-                else:
-                    tried_paths.add(path)
+        return create_output_dir(self)
 
 
 class Trial(Experiment[ConfigClass]):

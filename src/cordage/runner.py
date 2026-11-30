@@ -1,14 +1,23 @@
-"""This module contains the mechanics of running an experiment:
-- setting up logging for it,
-- calling the target function with the configured arguments, and
-- recording the outcome.
+"""An experiment created via ``cordage.run`` is carried through its
+lifecycle here: logging is set up for the run, the target function is
+called with the configured arguments, and the outcome (status, timing,
+result) is recorded in the manifest.
 """
 
 import logging
+import shutil
 from contextlib import nullcontext
+from datetime import datetime, timezone
+from itertools import count
+from math import floor, log10
+from os import getpid
+from pathlib import Path
+from traceback import format_exception
 from typing import TYPE_CHECKING, Any
 
 from cordage.run_stack import track_experiment
+from cordage.type_defs import Status
+from cordage.utils.log import logger
 
 try:
     import colorlog
@@ -100,10 +109,9 @@ def setup_logging(experiment: "Experiment") -> None:
 
 
 def teardown_logging(experiment: "Experiment") -> None:
-    for logger, handler in experiment.log_handlers:
+    for log, handler in experiment.log_handlers:
         handler.close()
-        logger.removeHandler(handler)
-    experiment.log_handlers.clear()
+        log.removeHandler(handler)
     experiment.log_handlers.clear()
 
 
@@ -181,3 +189,95 @@ def execute(
                     func_parameters=func_parameters,
                     func_hints=func_hints,
                 )
+
+
+def create_output_dir(experiment: "Experiment") -> Path:
+    if experiment.manifest.output_dir is not None:
+        experiment.output_dir.mkdir(parents=True, exist_ok=True)
+        experiment.set_output_dir(experiment.output_dir)
+        return experiment.output_dir
+
+    tried_paths: set[Path] = set()
+    suffix = ""
+
+    for i in count(1):
+        if i > 1:
+            level = floor(log10(i) / 2) + 1
+            suffix = "_" * level + str(i).zfill(2 * level)
+
+        path = experiment.settings.base_output_dir / experiment.settings.output_dir_format.format(
+            **experiment.manifest.__dict__,
+            collision_suffix=suffix,
+        )
+
+        if path in tried_paths:
+            # suffix was already tried: assume that further tries
+            # wont resolve this collision
+            msg = f"Path {path} does already exist - collision could not be avoided."
+            raise RuntimeError(msg)
+
+        try:
+            path.mkdir(parents=True, exist_ok=False)
+            experiment.set_output_dir(path)
+            return path
+        except FileExistsError:
+            if experiment.settings.overwrite_existing:
+                logger.warning(
+                    "Path %s already exists. Replacing directory with new one.", str(path)
+                )
+                shutil.rmtree(path)
+                path.mkdir(parents=True)
+                experiment.set_output_dir(path)
+                return path
+            else:
+                tried_paths.add(path)
+
+    # `count(1)` never terminates, so this is unreachable; it exists to
+    # make the return type explicit to type checkers.
+    msg = "Could not create output directory."
+    raise RuntimeError(msg)  # pragma: no cover
+
+
+def start_experiment(experiment: "Experiment") -> None:
+    """Start the execution of an experiment.
+
+    Set start time, create output directory, registers run, etc.
+    """
+    assert experiment.config_cls is not None
+    assert not experiment.status.has_started, (
+        f"{type(experiment).__name__} has already been started."
+    )
+    experiment.manifest.start_time = datetime.now(timezone.utc).astimezone()
+    experiment.manifest.status = Status.RUNNING
+    experiment.manifest.additional_info["process_id"] = getpid()
+    create_output_dir(experiment)
+    experiment.save_manifest()
+    experiment.save_annotations()
+    setup_logging(experiment)
+
+
+def end_experiment(experiment: "Experiment", status: Status) -> None:
+    """End the execution of an experiment.
+
+    Write manifest, close logs, etc.
+    """
+    experiment.manifest.end_time = datetime.now(timezone.utc).astimezone()
+    experiment.manifest.status = status
+    experiment.save_manifest()
+    experiment.save_annotations()
+    teardown_logging(experiment)
+
+
+def handle_exception(
+    experiment: "Experiment",
+    exc_type,
+    exc_value,
+    traceback,
+) -> None:
+    traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
+
+    logger.exception("", exc_info=(exc_type, exc_value, traceback))
+    experiment.manifest.additional_info["exception"] = {
+        "short": repr(exc_value),
+        "traceback": traceback_string,
+    }
