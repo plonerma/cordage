@@ -4,7 +4,7 @@ import pytest
 from config_classes import NestedConfig, SimpleConfig
 
 import cordage
-from cordage import Experiment, Series, Trial
+from cordage import Series, Trial
 from cordage.utils.log import logger
 
 
@@ -20,7 +20,7 @@ def test_manifest_loading_config_class_casting(settings):
     assert manifest_path.exists()
 
     # try loading as dict
-    experiment = Experiment.from_path(manifest_path)
+    experiment = cordage.load(manifest_path)
     assert isinstance(experiment, Trial)
     with pytest.raises(AttributeError):
         assert isinstance(experiment.config, dict)
@@ -29,7 +29,7 @@ def test_manifest_loading_config_class_casting(settings):
     assert experiment.manifest.configuration["b"] == "2"
 
     # try loading with config class
-    experiment = Experiment.from_path(manifest_path, config_cls=SimpleConfig)
+    experiment = cordage.load(manifest_path, config_cls=SimpleConfig)
     assert isinstance(experiment, Trial)
     assert isinstance(experiment.config, SimpleConfig)
     assert experiment.config.a == 1
@@ -46,7 +46,7 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
     cordage.run(func, args=[str(config_file)], settings=settings)
 
-    series = Experiment.all_from_path(settings.base_output_dir)[0]
+    series = cordage.scan(settings.base_output_dir)[0]
 
     assert isinstance(series, Series)
 
@@ -107,7 +107,7 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
 
     output_dir = series.output_dir
 
-    series = Experiment.from_path(output_dir, config_cls=NestedConfig)
+    series = cordage.load(output_dir, config_cls=NestedConfig)
 
     assert isinstance(series, Series)
 
@@ -122,7 +122,7 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
         assert trial.config.alpha.b == f"b{i + 1}"
 
 
-def test_all_from_path_lists_series_only(settings, resources_path):
+def test_scan_lists_series_only(settings, resources_path):
     """A series and its trials must not both appear (no duplicates)."""
 
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
@@ -132,7 +132,81 @@ def test_all_from_path_lists_series_only(settings, resources_path):
 
     cordage.run(func, args=[str(config_file)], settings=settings)
 
-    experiments = Experiment.all_from_path(settings.base_output_dir)
+    experiments = cordage.scan(settings.base_output_dir)
 
     assert len(experiments) == 1
     assert isinstance(experiments[0], Series)
+
+
+def _two_runs(settings, func):
+    """Run twice, returning the two output dirs."""
+    exp1 = cordage.run(func, args=[], settings=settings)
+    exp2 = cordage.run(func, args=[], settings=settings)
+    return exp1.output_dir, exp2.output_dir
+
+
+def test_scan_errors_warn_skips_broken(settings, caplog):
+    def func(config: SimpleConfig):
+        pass
+
+    _, broken_dir = _two_runs(settings, func)
+    (broken_dir / "cordage.json").write_text("{ not json")
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        experiments = cordage.scan(settings.base_output_dir, errors="warn")
+
+    assert len(experiments) == 1
+    assert "Couldn't load" in caplog.text
+
+
+def test_scan_errors_skip_is_silent(settings, caplog):
+    def func(config: SimpleConfig):
+        pass
+
+    _, broken_dir = _two_runs(settings, func)
+    (broken_dir / "cordage.json").write_text("{ not json")
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        experiments = cordage.scan(settings.base_output_dir, errors="skip")
+
+    assert len(experiments) == 1
+    assert "Couldn't load" not in caplog.text
+
+
+def test_scan_errors_raise(settings):
+    def func(config: SimpleConfig):
+        pass
+
+    _, broken_dir = _two_runs(settings, func)
+    (broken_dir / "cordage.json").write_text("{ not json")
+
+    with pytest.raises(cordage.exceptions.ManifestLoadError) as excinfo:
+        cordage.scan(settings.base_output_dir, errors="raise")
+
+    assert broken_dir.name in str(excinfo.value)
+    assert excinfo.value.__cause__ is not None
+
+
+def test_load_missing_manifest_raises_manifest_load_error(tmp_path):
+    with pytest.raises(cordage.exceptions.ManifestLoadError) as excinfo:
+        cordage.load(tmp_path / "does_not_exist")
+
+    assert "does_not_exist" in str(excinfo.value)
+
+
+def test_load_broken_manifest_raises_manifest_load_error(settings):
+    def func(config: SimpleConfig):
+        pass
+
+    exp = cordage.run(func, args=[], settings=settings)
+    exp.output_dir.joinpath("cordage.json").write_text("{ not json")
+
+    with pytest.raises(cordage.exceptions.ManifestLoadError) as excinfo:
+        cordage.load(exp.output_dir)
+
+    assert excinfo.value.__cause__ is not None
+
+
+def test_scan_rejects_invalid_errors(settings):
+    with pytest.raises(ValueError, match="errors"):
+        cordage.scan(settings.base_output_dir, errors="ignore")

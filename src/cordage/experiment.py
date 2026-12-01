@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Iterator
 from copy import deepcopy
-from json.decoder import JSONDecodeError
 from math import floor, log10
 from os import PathLike
 from pathlib import Path
@@ -13,9 +12,8 @@ from typing import (
     overload,
 )
 
-from dacite import DaciteError
-
 from cordage.annotations import AnnotationsMixin
+from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest
 from cordage.runner import (
     create_output_dir,
@@ -88,10 +86,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
     def save_manifest(self) -> None:
         save_manifest(self.manifest)
-
-    @classmethod
-    def load_manifest(cls, path: str | PathLike) -> Manifest:
-        return load_manifest(path)
 
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
@@ -167,7 +161,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             raise RuntimeError(msg)
 
         if self.manifest.output_dir.exists():
-            manifest = self.load_manifest(self.manifest.output_dir)
+            manifest = load_manifest(self.manifest.output_dir)
 
             if not isinstance(self.manifest.configuration, dict):
                 manifest.configuration = from_dict(
@@ -184,74 +178,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             )
 
         return self
-
-    @classmethod
-    def from_path(
-        cls,
-        path: PathLike,
-        *,
-        config_cls: type[ConfigClass] | None = None,
-        load_series_trials: bool = True,
-    ) -> "Experiment":
-        manifest: Manifest = cls.load_manifest(path)
-
-        experiment: Experiment
-        if not manifest.is_series:
-            experiment = Trial(manifest, config_cls=config_cls)
-
-        else:
-            experiment = Series(manifest, config_cls=config_cls)
-            if load_series_trials:
-                for trial in experiment:
-                    assert trial.manifest.output_dir is not None
-                    if trial.manifest.output_dir.exists():
-                        trial.load_data()
-
-        experiment.load_annotations()
-
-        return experiment
-
-    @classmethod
-    def all_from_path(
-        cls, results_path: str | PathLike, *, skip_hidden: bool = True
-    ) -> list["Experiment"]:
-        """Load all experiments from the results_path."""
-        results_path = Path(results_path)
-
-        candidates = [
-            p.parent
-            for p in results_path.rglob("*/cordage.json")
-            if not (
-                skip_hidden
-                and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-            )
-        ]
-        # shallowest first, so a series claims its subtree
-        # before its trials
-        candidates.sort(key=lambda p: (len(p.parts), str(p)))
-
-        claimed_series: list[Path] = []
-        experiments = []
-
-        for path in candidates:
-            if any(
-                path == series_dir or series_dir in path.parents for series_dir in claimed_series
-            ):
-                # an ancestor series already claimed this subtree
-                continue
-
-            try:
-                experiment = cls.from_path(path)
-            except (JSONDecodeError, DaciteError) as exc:
-                logger.warning("Couldn't load '%s': %s", str(path), str(exc))
-                continue
-
-            if experiment.manifest.is_series:
-                claimed_series.append(path)
-
-            experiments.append(experiment)
-
-        return sorted(experiments, key=lambda exp: exp.output_dir)
 
     def create_output_dir(self) -> Path:
         return create_output_dir(self)
@@ -521,3 +447,101 @@ class Series(Experiment[ConfigClass]):
         else:
             assert len(self.trials) == 1
             yield self.trials[0]
+
+
+def load(
+    path: str | PathLike,
+    *,
+    config_cls: type[ConfigClass] | None = None,
+    load_series_trials: bool = True,
+) -> Experiment:
+    """Load the experiment at `path`.
+
+    `path` may be an experiment directory or a manifest file inside it.
+    A directory whose manifest describes a series yields a `Series` whose
+    trials are loaded with their manifests; a singular experiment yields a
+    `Trial`. Pass `config_cls` to enable `.config` on the loaded experiments.
+
+    Raises `cordage.exceptions.ManifestLoadError` if the manifest is
+    missing, unreadable, malformed, or inconsistent; the original error is
+    available as `__cause__`.
+    """
+    try:
+        manifest = load_manifest(path)
+
+        experiment: Experiment
+        if not manifest.is_series:
+            experiment = Trial(manifest, config_cls=config_cls)
+
+        else:
+            experiment = Series(manifest, config_cls=config_cls)
+            if load_series_trials:
+                for trial in experiment:
+                    assert trial.manifest.output_dir is not None
+                    if trial.manifest.output_dir.exists():
+                        trial.load_data()
+
+        experiment.load_annotations()
+    except (CordageError, ValueError, RuntimeError, OSError) as exc:
+        msg = f"Couldn't load '{path}': {exc}"
+        raise ManifestLoadError(msg) from exc
+
+    return experiment
+
+
+def scan(
+    results_path: str | PathLike,
+    *,
+    skip_hidden: bool = True,
+    errors: Literal["raise", "warn", "skip"] = "warn",
+) -> list[Experiment]:
+    """Load all experiments below `results_path`.
+
+    Series claim their subtree, so their member trials are not returned
+    separately. Broken manifests are handled according to `errors`:
+    `"raise"` aborts on the first failure, `"warn"` logs a warning and
+    skips the manifest (the default), `"skip"` silently skips it.
+    """
+    if errors not in ("raise", "warn", "skip"):
+        msg = f"`errors` must be one of 'raise', 'warn', 'skip', got {errors!r}."
+        raise ValueError(msg)
+
+    results_path = Path(results_path)
+
+    candidates = [
+        p.parent
+        for p in results_path.rglob("*/cordage.json")
+        if not (
+            skip_hidden
+            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
+        )
+    ]
+    # shallowest first, so a series claims its subtree
+    # before its trials
+    candidates.sort(key=lambda p: (len(p.parts), str(p)))
+
+    claimed_series: list[Path] = []
+    experiments = []
+
+    for path in candidates:
+        if any(
+            path == series_dir or series_dir in path.parents for series_dir in claimed_series
+        ):
+            # an ancestor series already claimed this subtree
+            continue
+
+        try:
+            experiment = load(path)
+        except ManifestLoadError as exc:
+            if errors == "raise":
+                raise
+            if errors == "warn":
+                logger.warning("%s", str(exc))
+            continue
+
+        if experiment.manifest.is_series:
+            claimed_series.append(path)
+
+        experiments.append(experiment)
+
+    return sorted(experiments, key=lambda exp: exp.output_dir)

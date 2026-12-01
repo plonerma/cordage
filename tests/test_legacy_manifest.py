@@ -119,7 +119,7 @@ class TestSettingsBlock:
         exp, manifest = _run(settings, func)
         assert manifest["settings"] == to_dict(exp.settings)
 
-        loaded = cordage.Experiment.from_path(exp.output_dir / "cordage.json")
+        loaded = cordage.load(exp.output_dir / "cordage.json")
         assert loaded.settings.base_output_dir == settings.base_output_dir
         assert loaded.settings.output_dir_format == settings.output_dir_format
         assert loaded.settings.strict_mode == settings.strict_mode
@@ -172,14 +172,14 @@ class TestAnnotationsTolerance:
         # a completed run leaves an annotations.json behind (it always
         # contains at least the comment field); remove it to test absence
         (exp.output_dir / "annotations.json").unlink()
-        assert cordage.Experiment.from_path(exp.output_dir).annotations == {}
+        assert cordage.load(exp.output_dir).annotations == {}
 
     def test_malformed_file_loads_empty(self, settings, caplog):
         exp = self._experiment(settings)
         (exp.output_dir / "annotations.json").write_text("{ not json")
 
         with caplog.at_level("WARNING", logger="cordage"):
-            loaded = cordage.Experiment.from_path(exp.output_dir)
+            loaded = cordage.load(exp.output_dir)
 
         assert loaded.annotations == {}
 
@@ -187,12 +187,12 @@ class TestAnnotationsTolerance:
         exp = self._experiment(settings)
         (exp.output_dir / "annotations.json").write_text("[1, 2, 3]")
 
-        assert cordage.Experiment.from_path(exp.output_dir).annotations == {}
+        assert cordage.load(exp.output_dir).annotations == {}
 
     def test_round_trip(self, settings):
         exp = self._experiment(settings)
         path = exp.output_dir / "annotations.json"
         path.write_text(json.dumps({"comment": "hello", "tags": ["a", "b"]}))
 
-        loaded = cordage.Experiment.from_path(exp.output_dir)
+        loaded = cordage.load(exp.output_dir)
         assert loaded.annotations == {"comment": "hello", "tags": ["a", "b"]}
