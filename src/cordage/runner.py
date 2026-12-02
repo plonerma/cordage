@@ -16,14 +16,13 @@ from typing import TYPE_CHECKING, Any
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
+from cordage.config_resolution import combine_comments, load_config, merge_config
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
-from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.log import logger
-from cordage.utils.nested import nest_items, nested_update
 from cordage.utils.type_resolution import resolve_type_annotations
 
 if TYPE_CHECKING:
@@ -224,51 +223,19 @@ class RunContext:
 
         argument_data = remove_missing_values(argument_data)
 
-        conf_file_comment: str | None = None
-        cli_series_comment: str | None = None
-
-        series_kw = {}
-
-        if not self.settings.config_only:
-            cli_series_comment = argument_data.pop(self.settings._experiment_comment_key, None)
-            series_kw["output_dir"] = argument_data.pop(self.settings._output_dir_key, None)
-
         config_path = argument_data.pop(".", None)
+        file_data = load_config(config_path) if config_path is not None else None
+        inputs = merge_config(argument_data, file_data, settings=self.settings)
 
-        argument_data: dict[str, Any] | None = nest_items(argument_data.items())
-        series_spec: list[dict] | dict[str, list] | None
-
-        if config_path is not None:
-            new_conf_data = read_dict_from_file(config_path)
-
-            new_conf_data = nest_items(new_conf_data.items())
-
-            series_spec = new_conf_data.pop(self.settings._series_spec_key, None)
-
-            nested_update(new_conf_data, argument_data)
-
-            argument_data = new_conf_data
-
-            if not self.settings.config_only:
-                # another series comment might be given via the config
-                # file; in this case, the two comments are combined
-                conf_file_comment = argument_data.pop(self.settings._experiment_comment_key, None)
-        else:
-            series_spec = None
-
-        # series skip might be given via the command line
-        # ("--series-skip <n>") or a config file "__series-skip__"
-        trial_indices: TrialIndices | None = argument_data.pop(
-            self.settings._trial_indices_key, None
-        )
-        base_config: dict[str, Any] | None = argument_data
-        config_cls = self.main_config_cls
+        series_kw: dict[str, Any] = {}
+        if not self.settings.config_only:
+            series_kw["output_dir"] = inputs.output_dir
 
         series: Series = Series(
-            series_spec=series_spec,
-            trial_indices=trial_indices,
-            base_config=base_config,
-            config_cls=config_cls,
+            series_spec=inputs.series_spec,
+            trial_indices=inputs.trial_indices,
+            base_config=inputs.base_config,
+            config_cls=self.main_config_cls,
             function=self.func_name,
             settings=self.settings,
             status=Status.PENDING,
@@ -277,10 +244,7 @@ class RunContext:
         )
 
         if not self.settings.config_only:
-            if cli_series_comment is not None and conf_file_comment is not None:
-                series.comment = conf_file_comment + "\n\n" + cli_series_comment
-            else:
-                series.comment = conf_file_comment or cli_series_comment or ""
+            series.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
 
         logger.debug("%d experiments found in configuration", len(series))
 
