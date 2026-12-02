@@ -4,13 +4,14 @@
 and works on plain dictionaries.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from cordage.exceptions import InvalidValueError
 from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
 from cordage.type_defs import TrialIndices
@@ -35,15 +36,46 @@ def load_config(path: PathLike) -> dict[str, Any]:
     return read_dict_from_file(path)
 
 
-def load_configs(paths: Sequence[PathLike]) -> dict[str, Any]:
+def validate_config_files(
+    files: Sequence[tuple[PathLike, Mapping[str, Any]]],
+    *,
+    settings: Settings,
+) -> None:
+    """Reject reserved keys supplied by more than one config file.
+
+    Validation runs on raw file data, before normalization or merging,
+    so dotted spellings such as ``__series__.alpha`` count too and the
+    message can name both files.
+    """
+    reserved_keys = settings.reserved_keys()
+    seen: dict[str, PathLike] = {}
+    for path, data in files:
+        for key in data:
+            name = key.split(".", 1)[0] if isinstance(key, str) else key
+            if name not in reserved_keys:
+                continue
+            if name in seen:
+                if seen[name] == path:
+                    msg = f"Reserved key '{name}' appears more than once in {path}."
+                else:
+                    msg = f"Reserved key '{name}' appears in {seen[name]} and {path}."
+                raise InvalidValueError(msg)
+            seen[name] = path
+
+
+def load_configs(paths: Sequence[PathLike], *, settings: Settings) -> dict[str, Any]:
     """Load config files and merge them left to right.
 
     Nested dictionaries are deep-merged; lists and other values from a
-    later file replace earlier ones.
+    later file replace earlier ones. A reserved key may appear in only
+    one file.
     """
+    files: list[tuple[PathLike, dict[str, Any]]] = [(path, load_config(path)) for path in paths]
+    validate_config_files(files, settings=settings)
+
     merged: dict[str, Any] = {}
-    for path in paths:
-        nested_update(merged, nest_items(load_config(path).items()))
+    for _, data in files:
+        nested_update(merged, nest_items(data.items()))
     return merged
 
 

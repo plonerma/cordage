@@ -42,10 +42,10 @@ class Settings:
 
     zero_pad_trial_output_dir: bool = False
 
-    _series_spec_key = "__series__"
-    _trial_indices_key = "__series-trial-indices"
-    _experiment_comment_key = "__cordage-comment__"
-    _output_dir_key = "__output-dir__"
+    _series_spec_key: str = "__series__"
+    _trial_indices_key: str = "__series-trial-indices"
+    _experiment_comment_key: str = "__cordage-comment__"
+    _output_dir_key: str = "__output-dir__"
 
     strict_mode: bool = True
 
@@ -68,6 +68,15 @@ class Settings:
         super().__init__()
 
         self.validate_format_strings()
+
+    def reserved_keys(self) -> tuple[str, ...]:
+        """Return the config keys reserved by this settings object."""
+        return (
+            self._series_spec_key,
+            self._trial_indices_key,
+            self._experiment_comment_key,
+            self._output_dir_key,
+        )
 
     def validate_format_strings(self) -> None:
         dummy_time = datetime.now(timezone.utc).astimezone()

@@ -33,43 +33,113 @@ def test_load_config(tmp_path):
     assert load_config(path) == {"alpha": {"a": 1}, "beta": 2}
 
 
-def test_load_configs_no_files():
-    assert load_configs([]) == {}
+def test_load_configs_no_files(settings):
+    assert load_configs([], settings=settings) == {}
 
 
-def test_load_configs_single_file(tmp_path):
+def test_load_configs_single_file(settings, tmp_path):
     path = write_config(tmp_path, "one.json", {"alpha": {"a": 1}, "beta": 2})
 
-    assert load_configs([path]) == {"alpha": {"a": 1}, "beta": 2}
+    assert load_configs([path], settings=settings) == {"alpha": {"a": 1}, "beta": 2}
 
 
-def test_load_configs_later_file_wins(tmp_path):
+def test_load_configs_later_file_wins(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha": 1, "beta": 2})
     second = write_config(tmp_path, "second.json", {"alpha": 3})
 
-    assert load_configs([first, second]) == {"alpha": 3, "beta": 2}
-    assert load_configs([second, first]) == {"alpha": 1, "beta": 2}
+    assert load_configs([first, second], settings=settings) == {"alpha": 3, "beta": 2}
+    assert load_configs([second, first], settings=settings) == {"alpha": 1, "beta": 2}
 
 
-def test_load_configs_deep_merges_nested_dicts(tmp_path):
+def test_load_configs_deep_merges_nested_dicts(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha": {"a": 1, "b": 2}})
     second = write_config(tmp_path, "second.json", {"alpha": {"b": 3, "c": 4}})
 
-    assert load_configs([first, second]) == {"alpha": {"a": 1, "b": 3, "c": 4}}
+    assert load_configs([first, second], settings=settings) == {"alpha": {"a": 1, "b": 3, "c": 4}}
 
 
-def test_load_configs_replaces_lists(tmp_path):
+def test_load_configs_replaces_lists(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"items": [1, 2], "keep": 1})
     second = write_config(tmp_path, "second.json", {"items": [3]})
 
-    assert load_configs([first, second]) == {"items": [3], "keep": 1}
+    assert load_configs([first, second], settings=settings) == {"items": [3], "keep": 1}
 
 
-def test_load_configs_normalizes_dotted_keys_before_merge(tmp_path):
+def test_load_configs_normalizes_dotted_keys_before_merge(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha.a": 1, "alpha.b": 2})
     second = write_config(tmp_path, "second.json", {"alpha.c": 3})
 
-    assert load_configs([first, second]) == {"alpha": {"a": 1, "b": 2, "c": 3}}
+    assert load_configs([first, second], settings=settings) == {"alpha": {"a": 1, "b": 2, "c": 3}}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["__series__", "__output-dir__", "__cordage-comment__", "__series-trial-indices"],
+)
+def test_duplicate_reserved_key_across_files_raises(settings, tmp_path, key):
+    first = write_config(tmp_path, "first.json", {key: 1})
+    second = write_config(tmp_path, "second.json", {key: 2})
+
+    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+        load_configs([first, second], settings=settings)
+
+    assert key in str(exc.value)
+    assert "first.json" in str(exc.value)
+    assert "second.json" in str(exc.value)
+
+
+def test_dotted_reserved_key_counts_as_duplicate(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"__series__.alpha": [1]})
+    second = write_config(tmp_path, "second.json", {"__series__": {"beta": [2]}})
+
+    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+        load_configs([first, second], settings=settings)
+
+    assert "__series__" in str(exc.value)
+
+
+def test_reserved_key_in_single_file_is_allowed(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"__series__": {"alpha": [1]}, "beta": 2})
+
+    assert load_configs([path], settings=settings) == {"__series__": {"alpha": [1]}, "beta": 2}
+
+
+def test_duplicate_reserved_key_in_same_file_raises(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"__series__": {"a": 1}, "__series__.b": 2})
+
+    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+        load_configs([path], settings=settings)
+
+    assert "config.json" in str(exc.value)
+
+
+def test_nested_reserved_key_is_not_top_level(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"alpha": {"__series__": 1}})
+    second = write_config(tmp_path, "second.json", {"alpha": {"__series__": 2}})
+
+    assert load_configs([first, second], settings=settings) == {"alpha": {"__series__": 2}}
+
+
+def test_reserved_keys_follow_settings(settings, tmp_path):
+    custom = replace(settings, _series_spec_key="__grid__")
+    first = write_config(tmp_path, "first.json", {"__grid__": 1})
+    second = write_config(tmp_path, "second.json", {"__grid__": 2})
+
+    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+        load_configs([first, second], settings=custom)
+
+    assert "__grid__" in str(exc.value)
+
+
+def test_duplicate_reserved_key_end_to_end(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"__cordage-comment__": "one"})
+    second = write_config(tmp_path, "second.json", {"__cordage-comment__": "two"})
+
+    def func(config: SimpleConfig):
+        pass
+
+    with pytest.raises(cordage.exceptions.InvalidValueError):
+        cordage.run(func, args=[str(first), str(second)], settings=settings)
 
 
 @pytest.mark.parametrize(

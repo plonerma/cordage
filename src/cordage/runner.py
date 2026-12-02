@@ -224,7 +224,11 @@ class RunContext:
         argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)
-        file_data = load_configs(config_paths) if config_paths is not None else None
+        file_data = (
+            load_configs(config_paths, settings=self.settings)
+            if config_paths is not None
+            else None
+        )
         inputs = merge_config(argument_data, file_data, settings=self.settings)
 
         series_kw: dict[str, Any] = {}
