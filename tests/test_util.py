@@ -6,7 +6,7 @@ from config_classes import NestedConfig
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage.utils.nested import get_nested_field, set_nested_field
+from cordage.utils.nested import get_nested_field, nest_items, set_nested_field
 from cordage.utils.serialization import from_file, to_file
 
 
@@ -52,6 +52,38 @@ def test_value_casting(tmp_path):
     assert loaded.data["p"] == "."
     assert loaded.data["i"] == 42
     assert loaded.data["pi"] == 3.14
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [("alpha.a", 1), ("alpha", {"b": 2})],
+        [("alpha", {"b": 2}), ("alpha.a", 1)],
+    ],
+    ids=["dotted-first", "mapping-first"],
+)
+def test_nest_items_merges_dotted_and_mapping_keys(items):
+    """A dotted key and a mapping key describe one tree."""
+    assert nest_items(items) == {"alpha": {"a": 1, "b": 2}}
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [("alpha.a", 1), ("alpha", {"a": 5, "b": 2})],
+        [("alpha", {"a": 5, "b": 2}), ("alpha.a", 1)],
+    ],
+    ids=["dotted-first", "mapping-first"],
+)
+def test_nest_items_dotted_key_wins_conflicting_leaf(items):
+    """The more specific dotted leaf wins over a mapping's leaf."""
+    assert nest_items(items) == {"alpha": {"a": 1, "b": 2}}
+
+
+def test_nest_items_scalar_blocking_dotted_key_raises():
+    """A scalar where a dotted key needs a mapping is an error."""
+    with pytest.raises(cordage.exceptions.InvalidValueError):
+        nest_items([("alpha", 5), ("alpha.a", 1)])
 
 
 def test_nested_value_retrieval(settings):
