@@ -1,9 +1,13 @@
 import logging
+import shutil
 from collections.abc import Iterator
 from copy import deepcopy
+from itertools import count
 from math import floor, log10
-from os import PathLike
+from os import PathLike, getpid
 from pathlib import Path
+from datetime import datetime, timezone
+from traceback import format_exception
 from types import TracebackType
 from typing import (
     Any,
@@ -14,13 +18,7 @@ from typing import (
 
 from cordage.annotations import AnnotationsMixin
 from cordage.exceptions import CordageError, ManifestLoadError
-from cordage.manifest import Manifest
-from cordage.runner import (
-    create_output_dir,
-    end_experiment,
-    handle_exception,
-    start_experiment,
-)
+from cordage.manifest import Manifest, load_manifest, manifest_path
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -33,12 +31,40 @@ from cordage.series_spec import (
     validate_trial_indices,
 )
 from cordage.settings import Settings
-from cordage.manifest import Manifest, load_manifest, manifest_path
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.nested import nested_update
 from cordage.utils.serialization import from_dict
 from cordage.utils.type_resolution import config_output_dir_type
+
+try:
+    import colorlog
+except ImportError:
+    colorlog = None
+
+
+def _make_stream_handler() -> logging.Handler:
+    format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
+
+    if colorlog is not None:
+        handler: logging.Handler = colorlog.StreamHandler()
+        handler.setFormatter(
+            colorlog.ColoredFormatter(f"%(log_color)s%(levelname)-8s%(reset)s {format_str}")
+        )
+    else:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(f"%(levelname)-8s {format_str}"))
+
+    return handler
+
+
+def _make_file_handler(path: Path) -> logging.Handler:
+    formatter = logging.Formatter(
+        "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
+    )
+    handler = logging.FileHandler(path)
+    handler.setFormatter(formatter)
+    return handler
 
 
 class Experiment(AnnotationsMixin, Generic[ConfigClass]):
@@ -94,6 +120,13 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def save_manifest(self) -> None:
         self.manifest.save_manifest()
 
+    def save_annotations(self) -> None:
+        self.manifest.save_annotations()
+
+    def save(self) -> None:
+        """Persist both halves of the record (manifest first)."""
+        self.manifest.save()
+
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
             return f"{self.__class__.__name__} ({self.output_dir}, status: {self.status})"
@@ -118,16 +151,36 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def start(self) -> None:
         """Start the execution of an experiment.
 
-        Set start time, create output directory, registers run, etc.
+        Set start time, create output directory, register the run, and
+        attach logging.
         """
-        start_experiment(self)
+        if self.config_cls is None:
+            msg = (
+                f"Cannot start a {type(self).__name__} without a configuration "
+                "class. Pass a dataclass-annotated function or `config_cls`."
+            )
+            raise CordageError(msg)
+
+        if self.status.has_started:
+            msg = f"{type(self).__name__} has already been started."
+            raise CordageError(msg)
+
+        self.manifest.start_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = Status.RUNNING
+        self.manifest.additional_info["process_id"] = getpid()
+        self._create_output_dir()
+        self.save()
+        self._setup_logging()
 
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
 
         Write manifest, close logs, etc.
         """
-        end_experiment(self, status)
+        self.manifest.end_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = status
+        self.save()
+        self._teardown_logging()
 
     def handle_exception(
         self,
@@ -135,7 +188,118 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        handle_exception(self, exc_type, exc_value, traceback)
+        traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
+
+        if exc_type is not None and exc_value is not None:
+            logger.exception("", exc_info=(exc_type, exc_value, traceback))
+        else:
+            # `__exit__` only routes here with a live exception;
+            # this means it was called with bad arguments.
+            logger.error("handle_exception called without an exception")
+
+        self.manifest.additional_info["exception"] = {
+            "short": repr(exc_value),
+            "traceback": traceback_string,
+        }
+
+    def _create_output_dir(self) -> Path:
+        if self.manifest.output_dir is not None:
+            self.manifest.output_dir.mkdir(parents=True, exist_ok=True)
+            self.set_output_dir(self.manifest.output_dir)
+            return self.manifest.output_dir
+
+        tried_paths: set[Path] = set()
+
+        for i in count(1):
+            suffix = "" if i == 1 else f"_{i}"
+            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
+                **self.manifest.__dict__,
+                collision_suffix=suffix,
+            )
+
+            if path in tried_paths:
+                # suffix was already tried: assume that further tries
+                # won't resolve this collision
+                msg = f"Path {path} does already exist - collision could not be avoided."
+                raise RuntimeError(msg)
+
+            try:
+                path.mkdir(parents=True, exist_ok=False)
+                self.set_output_dir(path)
+                return path
+            except FileExistsError:
+                if self.settings.overwrite_existing:
+                    logger.warning(
+                        "Path %s already exists. Replacing directory with new one.", str(path)
+                    )
+                    shutil.rmtree(path)
+                    path.mkdir(parents=True)
+                    self.set_output_dir(path)
+                    return path
+                else:
+                    tried_paths.add(path)
+
+        # `count(1)` never terminates, so this is unreachable; it exists to
+        # make the return type explicit to type checkers.
+        msg = "Could not create output directory."
+        raise RuntimeError(msg)  # pragma: no cover
+
+    def _setup_logging(self) -> None:
+        """Attach stream/file handlers for this run.
+
+        Cordage's own messages go to the ``cordage`` logger (which does
+        not propagate to the root logger). The user's logs go to the root
+        logger; if ``capture_user_logs`` is enabled (the default), matching
+        handlers are attached to the root logger as well, so user logs land
+        in the console (top-level runs only, and only if the root logger
+        has no handlers of its own) and in the experiment's log file.
+
+        All handlers are tracked on the experiment and removed again in
+        ``_teardown_logging``.
+        """
+        cordage_logger = logging.getLogger("cordage")
+        cordage_logger.propagate = False
+        if cordage_logger.level == logging.NOTSET:
+            cordage_logger.setLevel(logging.INFO)
+
+        if not self.settings.logging_use:
+            return
+
+        # in this case, a StreamHandler was set up by the series
+        is_toplevel = self.parent_dir is None
+
+        handlers: list[tuple[logging.Logger, logging.Handler]] = []
+
+        def attach(logger: logging.Logger, handler: logging.Handler) -> None:
+            logger.addHandler(handler)
+            handlers.append((logger, handler))
+
+        # cordage's own logger: stream (top-level runs only) + file
+        if self.settings.logging_to_stream and is_toplevel:
+            attach(cordage_logger, _make_stream_handler())
+
+        if self.settings.logging_to_file:
+            attach(cordage_logger, _make_file_handler(self.log_path))
+
+        # the user's (root) logger: file always, stream only if root is
+        # unconfigured
+        if self.settings.capture_user_logs:
+            root = logging.getLogger()
+            root_had_handlers = bool(root.handlers)
+
+            if self.settings.logging_to_file:
+                attach(root, _make_file_handler(self.log_path))
+
+            if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
+                attach(root, _make_stream_handler())
+
+        self.log_handlers = self.log_handlers + handlers
+
+    def _teardown_logging(self) -> None:
+        for log, handler in self.log_handlers:
+            handler.close()
+            log.removeHandler(handler)
+        self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":
         self.start()
@@ -183,9 +347,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             )
 
         return self
-
-    def create_output_dir(self) -> Path:
-        return create_output_dir(self)
 
 
 class Trial(Experiment[ConfigClass]):

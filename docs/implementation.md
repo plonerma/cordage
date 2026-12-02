@@ -8,16 +8,21 @@ and tooling, see the [contributing guide](https://github.com/plonerma/cordage/bl
 Dependencies point downwards only:
 
 ```
-__init__ / cli / experiment (API)  →  runner  →  settings / manifest / annotations / store / series_spec  →  type_defs / exceptions / utils
+__init__ / cli / runner  →  experiment  →  manifest / annotations / settings / series_spec  →  type_defs / exceptions / utils
 ```
 
 - `cordage.utils` is a leaf package: it imports nothing from cordage except
   `cordage.exceptions` and `cordage.type_defs`.
-- `settings.py`, `manifest.py`, `series_spec.py`, `annotations.py`
-  never import `runner`, `cli`, or `experiment`.
+- `settings.py`, `manifest.py`, `annotations.py`, `series_spec.py`
+  import none of `runner`, `cli`, or `experiment`.
 - `series_spec.py` performs no I/O.
-- `runner.py` is the only module that creates or removes output directories
-  and writes `cordage.json` / `annotations.json` (via `manifest.py` / `annotations.py`).
+- `experiment.py` owns the run lifecycle (`start`/`end`, output-directory
+  creation, logging setup) and the executable record flavors (`Trial`,
+  `Series`).
+- `runner.py` owns argument parsing and the call loop (`RunContext`,
+  `run_experiment`). It imports `experiment` (never the other way round).
+- `cordage.json` / `annotations.json` are written by `manifest.py` /
+  `annotations.py` (atomic temp-file + rename).
 - No module-level mutable state, except the `run_stack` context variable.
 - `cordage/__init__.py` defines the public API (`__all__`); everything else
   is internal.
@@ -37,6 +42,9 @@ __init__ / cli / experiment (API)  →  runner  →  settings / manifest / annot
 - `MissingValueError` / `InvalidValueError` — the document was parsed, but a
   value is missing or invalid.
 - `CordageError` — everything else (I/O failures, invalid run state).
+- `ManifestLoadError` — a manifest could not be loaded (missing, unreadable,
+  malformed, or inconsistent); raised by `cordage.load`/`cordage.scan`. The
+  original error is available as `__cause__`.
 - `assert` is for internal invariants only; anything reachable through the
   public API raises a `CordageError` subclass.
 
