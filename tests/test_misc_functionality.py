@@ -4,7 +4,7 @@ import pytest
 from config_classes import SimpleConfig
 
 import cordage
-from cordage import Experiment, Series, Trial
+from cordage import Series, Trial
 from cordage.runner import RunContext
 
 
@@ -24,7 +24,7 @@ def test_timing(settings):
     assert trial.manifest_path == manifest_path
     assert manifest_path.exists()
 
-    experiment = Experiment.from_path(manifest_path)
+    experiment = cordage.load(manifest_path)
     manifest = experiment.manifest
 
     assert manifest.duration.total_seconds() < 1.1
@@ -68,7 +68,7 @@ def test_from_configuration(settings):
 
 
 @pytest.mark.timeout(1)
-def test_all_from_path_with_relative_path(monkeypatch, tmp_path):
+def test_scan_with_relative_path(monkeypatch, tmp_path):
     def func(config: SimpleConfig):
         pass
 
@@ -84,7 +84,7 @@ def test_all_from_path_with_relative_path(monkeypatch, tmp_path):
     test_dir.mkdir()
     monkeypatch.chdir(test_dir)
 
-    all_exp = Experiment.all_from_path("../run/results")
+    all_exp = cordage.scan("../run/results")
 
     assert len(all_exp) == 1
     assert str(all_exp[0].output_dir).startswith("..")

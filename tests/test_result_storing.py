@@ -5,7 +5,6 @@ from pathlib import Path
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage import Experiment
 
 
 def test_dict_return_value(settings):
@@ -18,7 +17,7 @@ def test_dict_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = Experiment.from_path(manifest_path)
+    experiment = cordage.load(manifest_path)
     manifest = experiment.manifest
 
     return_value = manifest.result
@@ -43,7 +42,7 @@ def test_float_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = Experiment.from_path(manifest_path)
+    experiment = cordage.load(manifest_path)
     manifest = experiment.manifest
 
     assert isinstance(manifest.result, float)
@@ -65,7 +64,7 @@ def test_unserializable_return_value(settings, capsys):
 
     assert manifest_path.exists()
 
-    experiment = Experiment.from_path(manifest_path)
+    experiment = cordage.load(manifest_path)
     manifest = experiment.manifest
 
     assert manifest.result is None

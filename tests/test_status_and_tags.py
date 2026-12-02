@@ -5,7 +5,6 @@ from config_classes import AlphaConfig
 from config_classes import NestedConfig as Config
 
 import cordage
-from cordage import Experiment
 from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
@@ -19,25 +18,25 @@ def test_trial_series_list(settings, resources_path):
     def load_filtered(status=(), tag=()):
         return [
             exp
-            for exp in Experiment.all_from_path(series_path)
-            if exp.has_status(*status) and exp.has_tag(*tag)
+            for exp in cordage.scan(series_path)
+            if exp.has_status(*status) and exp.manifest.has_tag(*tag)
         ]
 
     def func(config: Config, cordage_trial: cordage.Trial):
         if config.alpha.a == 1:
-            cordage_trial.add_tag("the_first")
+            cordage_trial.manifest.add_tag("the_first")
 
         if config.alpha.a == 2:
-            cordage_trial.add_tag("second")
+            cordage_trial.manifest.add_tag("second")
 
             assert len(load_filtered()) == 2
             assert len(load_filtered(status=["complete"])) == 1
             assert len(load_filtered(status=["complete", "running"])) == 2
 
-            cordage_trial.comment = "This is #not_the_first(?) run."
+            cordage_trial.manifest.comment = "This is #not_the_first(?) run."
 
         if config.alpha.a == 3:
-            cordage_trial.add_tag("not_the_first")
+            cordage_trial.manifest.add_tag("not_the_first")
 
             raise RuntimeError()
 
@@ -46,7 +45,7 @@ def test_trial_series_list(settings, resources_path):
     with pytest.raises(RuntimeError):
         cordage.run(func, args=[str(config_file)], settings=settings)
 
-    all_experiments = Experiment.all_from_path(series_path)
+    all_experiments = cordage.scan(series_path)
 
     # experiments are sorted
     assert (all_experiments[0].output_dir < all_experiments[1].output_dir) and (
@@ -61,7 +60,7 @@ def test_trial_series_list(settings, resources_path):
 
     # Since we only load top level experiments, only the series should
     # show up
-    assert len(Experiment.all_from_path(settings.base_output_dir)) == 1
+    assert len(cordage.scan(settings.base_output_dir)) == 1
 
 
 def test_annotation_comment(settings):
@@ -76,9 +75,9 @@ def test_annotation_comment(settings):
         settings=settings,
     )
 
-    exp = Experiment.from_path(settings.base_output_dir / "experiment")
-    assert exp.comment == test_comment
-    assert exp.annotations["comment"] == test_comment
+    exp = cordage.load(settings.base_output_dir / "experiment")
+    assert exp.manifest.comment == test_comment
+    assert exp.manifest.annotations["comment"] == test_comment
 
 
 def test_annotation_comment_addition(settings, resources_path):
@@ -92,9 +91,9 @@ def test_annotation_comment_addition(settings, resources_path):
 
     cordage.run(func, args=["--cordage-comment", test_comment, str(conf_path)], settings=settings)
 
-    exp = Experiment.from_path(settings.base_output_dir / "experiment")
-    assert exp.comment == expected_comment
-    assert exp.annotations["comment"] == expected_comment
+    exp = cordage.load(settings.base_output_dir / "experiment")
+    assert exp.manifest.comment == expected_comment
+    assert exp.manifest.annotations["comment"] == expected_comment
 
 
 def test_config_annotation_comment(settings, resources_path):
@@ -107,8 +106,8 @@ def test_config_annotation_comment(settings, resources_path):
 
     cordage.run(func, args=[str(conf_path)], settings=settings)
 
-    exp = Experiment.from_path(settings.base_output_dir / "experiment")
-    assert exp.comment == expected_comment
+    exp = cordage.load(settings.base_output_dir / "experiment")
+    assert exp.manifest.comment == expected_comment
     assert exp.annotations["comment"] == expected_comment
 
 

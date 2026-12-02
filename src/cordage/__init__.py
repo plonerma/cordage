@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from cordage import exceptions
 from cordage.__about__ import __version__
-from cordage.experiment import Experiment, Series, Trial
+from cordage.experiment import Experiment, Series, Trial, load, scan
 from cordage.manifest import Manifest
 from cordage.runner import RunContext
 from cordage.settings import Settings, resolve_settings
@@ -46,5 +46,7 @@ __all__ = [
     "Trial",
     "__version__",
     "exceptions",
+    "load",
     "run",
+    "scan",
 ]

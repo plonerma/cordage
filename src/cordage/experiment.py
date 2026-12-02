@@ -1,10 +1,13 @@
 import logging
+import shutil
 from collections.abc import Iterator
 from copy import deepcopy
-from json.decoder import JSONDecodeError
+from datetime import datetime, timezone
+from itertools import count
 from math import floor, log10
-from os import PathLike
+from os import PathLike, getpid
 from pathlib import Path
+from traceback import format_exception
 from types import TracebackType
 from typing import (
     Any,
@@ -13,16 +16,8 @@ from typing import (
     overload,
 )
 
-from dacite import DaciteError
-
-from cordage.annotations import AnnotationsMixin
-from cordage.manifest import Manifest
-from cordage.runner import (
-    create_output_dir,
-    end_experiment,
-    handle_exception,
-    start_experiment,
-)
+from cordage.exceptions import CordageError, ManifestLoadError
+from cordage.manifest import Manifest, load_manifest, manifest_path
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -35,15 +30,43 @@ from cordage.series_spec import (
     validate_trial_indices,
 )
 from cordage.settings import Settings
-from cordage.store import load_manifest, manifest_path, save_manifest
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.nested import nested_update
 from cordage.utils.serialization import from_dict
 from cordage.utils.type_resolution import config_output_dir_type
 
+try:
+    import colorlog
+except ImportError:
+    colorlog = None
 
-class Experiment(AnnotationsMixin, Generic[ConfigClass]):
+
+def _make_stream_handler() -> logging.Handler:
+    format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
+
+    if colorlog is not None:
+        handler: logging.Handler = colorlog.StreamHandler()
+        handler.setFormatter(
+            colorlog.ColoredFormatter(f"%(log_color)s%(levelname)-8s%(reset)s {format_str}")
+        )
+    else:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(f"%(levelname)-8s {format_str}"))
+
+    return handler
+
+
+def _make_file_handler(path: Path) -> logging.Handler:
+    formatter = logging.Formatter(
+        "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
+    )
+    handler = logging.FileHandler(path)
+    handler.setFormatter(formatter)
+    return handler
+
+
+class Experiment(Generic[ConfigClass]):
     def __init__(
         self,
         manifest: Manifest | None = None,
@@ -51,8 +74,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **manifest_fields,
     ) -> None:
-        super().__init__()
-
         if manifest is not None:
             if manifest_fields:
                 msg = "Pass either a Manifest or keyword arguments, not both."
@@ -63,6 +84,15 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
         self.config_cls: type[ConfigClass] | None = config_cls
         self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
+
+    @property
+    def annotations(self) -> dict:
+        """Annotations are stored on the record itself."""
+        return self.manifest.annotations
+
+    @annotations.setter
+    def annotations(self, value: dict) -> None:
+        self.manifest.annotations = value
 
     @property
     def settings(self) -> Settings:
@@ -87,11 +117,14 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         return manifest_path(self.output_dir)
 
     def save_manifest(self) -> None:
-        save_manifest(self.manifest)
+        self.manifest.save_manifest()
 
-    @classmethod
-    def load_manifest(cls, path: str | PathLike) -> Manifest:
-        return load_manifest(path)
+    def save_annotations(self) -> None:
+        self.manifest.save_annotations()
+
+    def save(self) -> None:
+        """Persist both halves of the record (manifest first)."""
+        self.manifest.save()
 
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
@@ -117,16 +150,36 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
     def start(self) -> None:
         """Start the execution of an experiment.
 
-        Set start time, create output directory, registers run, etc.
+        Set start time, create output directory, register the run, and
+        attach logging.
         """
-        start_experiment(self)
+        if self.config_cls is None:
+            msg = (
+                f"Cannot start a {type(self).__name__} without a configuration "
+                "class. Pass a dataclass-annotated function or `config_cls`."
+            )
+            raise CordageError(msg)
+
+        if self.status.has_started:
+            msg = f"{type(self).__name__} has already been started."
+            raise CordageError(msg)
+
+        self.manifest.start_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = Status.RUNNING
+        self.manifest.additional_info["process_id"] = getpid()
+        self._create_output_dir()
+        self.save()
+        self._setup_logging()
 
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
 
         Write manifest, close logs, etc.
         """
-        end_experiment(self, status)
+        self.manifest.end_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.status = status
+        self.save()
+        self._teardown_logging()
 
     def handle_exception(
         self,
@@ -134,7 +187,119 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        handle_exception(self, exc_type, exc_value, traceback)
+        traceback_string = "".join(format_exception(exc_type, value=exc_value, tb=traceback))
+
+        if exc_type is not None and exc_value is not None:
+            logger.exception("", exc_info=(exc_type, exc_value, traceback))
+        else:
+            # `__exit__` only routes here with a live exception;
+            # this means it was called with bad arguments.
+            logger.error("handle_exception called without an exception")
+
+        self.manifest.additional_info["exception"] = {
+            "short": repr(exc_value),
+            "traceback": traceback_string,
+        }
+
+    def _create_output_dir(self) -> Path:
+        if self.manifest.output_dir is not None:
+            self.manifest.output_dir.mkdir(parents=True, exist_ok=True)
+            self.set_output_dir(self.manifest.output_dir)
+            return self.manifest.output_dir
+
+        tried_paths: set[Path] = set()
+
+        for i in count(1):
+            suffix = "" if i == 1 else f"_{i}"
+            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
+                **self.manifest.__dict__,
+                collision_suffix=suffix,
+            )
+
+            if path in tried_paths:
+                # suffix was already tried: assume that further tries
+                # won't resolve this collision
+                msg = f"Path {path} does already exist - collision could not be avoided."
+                raise RuntimeError(msg)
+
+            try:
+                path.mkdir(parents=True, exist_ok=False)
+                self.set_output_dir(path)
+                return path
+            except FileExistsError:
+                if self.settings.overwrite_existing:
+                    logger.warning(
+                        "Path %s already exists. Replacing directory with new one.", str(path)
+                    )
+                    shutil.rmtree(path)
+                    path.mkdir(parents=True)
+                    self.set_output_dir(path)
+                    return path
+                else:
+                    tried_paths.add(path)
+
+        # `count(1)` never terminates, so this is unreachable; it exists
+        # to make the return type explicit to type checkers.
+        msg = "Could not create output directory."
+        raise RuntimeError(msg)  # pragma: no cover
+
+    def _setup_logging(self) -> None:
+        """Attach stream/file handlers for this run.
+
+        Cordage's own messages go to the ``cordage`` logger (which does
+        not propagate to the root logger). The user's logs go to the
+        root logger; if ``capture_user_logs`` is enabled (the default),
+        matching handlers are attached to the root logger as well, so
+        user logs land in the console (top-level runs only, and only if
+        the root logger has no handlers of its own) and in the
+        experiment's log file.
+
+        All handlers are tracked on the experiment and removed again in
+        ``_teardown_logging``.
+        """
+        cordage_logger = logging.getLogger("cordage")
+        cordage_logger.propagate = False
+        if cordage_logger.level == logging.NOTSET:
+            cordage_logger.setLevel(logging.INFO)
+
+        if not self.settings.logging_use:
+            return
+
+        # in this case, a StreamHandler was set up by the series
+        is_toplevel = self.parent_dir is None
+
+        handlers: list[tuple[logging.Logger, logging.Handler]] = []
+
+        def attach(logger: logging.Logger, handler: logging.Handler) -> None:
+            logger.addHandler(handler)
+            handlers.append((logger, handler))
+
+        # cordage's own logger: stream (top-level runs only) + file
+        if self.settings.logging_to_stream and is_toplevel:
+            attach(cordage_logger, _make_stream_handler())
+
+        if self.settings.logging_to_file:
+            attach(cordage_logger, _make_file_handler(self.log_path))
+
+        # the user's (root) logger: file always, stream only if root is
+        # unconfigured
+        if self.settings.capture_user_logs:
+            root = logging.getLogger()
+            root_had_handlers = bool(root.handlers)
+
+            if self.settings.logging_to_file:
+                attach(root, _make_file_handler(self.log_path))
+
+            if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
+                attach(root, _make_stream_handler())
+
+        self.log_handlers = self.log_handlers + handlers
+
+    def _teardown_logging(self) -> None:
+        for log, handler in self.log_handlers:
+            handler.close()
+            log.removeHandler(handler)
+        self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":
         self.start()
@@ -167,7 +332,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             raise RuntimeError(msg)
 
         if self.manifest.output_dir.exists():
-            manifest = self.load_manifest(self.manifest.output_dir)
+            manifest = load_manifest(self.manifest.output_dir)
 
             if not isinstance(self.manifest.configuration, dict):
                 manifest.configuration = from_dict(
@@ -175,8 +340,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
                 )
 
             self.manifest = manifest
-
-            self.load_annotations()
         else:
             logger.warning(
                 "Experiment directory (%s) not found. Cannot load the data.",
@@ -184,77 +347,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
             )
 
         return self
-
-    @classmethod
-    def from_path(
-        cls,
-        path: PathLike,
-        *,
-        config_cls: type[ConfigClass] | None = None,
-        load_series_trials: bool = True,
-    ) -> "Experiment":
-        manifest: Manifest = cls.load_manifest(path)
-
-        experiment: Experiment
-        if not manifest.is_series:
-            experiment = Trial(manifest, config_cls=config_cls)
-
-        else:
-            experiment = Series(manifest, config_cls=config_cls)
-            if load_series_trials:
-                for trial in experiment:
-                    assert trial.manifest.output_dir is not None
-                    if trial.manifest.output_dir.exists():
-                        trial.load_data()
-
-        experiment.load_annotations()
-
-        return experiment
-
-    @classmethod
-    def all_from_path(
-        cls, results_path: str | PathLike, *, skip_hidden: bool = True
-    ) -> list["Experiment"]:
-        """Load all experiments from the results_path."""
-        results_path = Path(results_path)
-
-        candidates = [
-            p.parent
-            for p in results_path.rglob("*/cordage.json")
-            if not (
-                skip_hidden
-                and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-            )
-        ]
-        # shallowest first, so a series claims its subtree
-        # before its trials
-        candidates.sort(key=lambda p: (len(p.parts), str(p)))
-
-        claimed_series: list[Path] = []
-        experiments = []
-
-        for path in candidates:
-            if any(
-                path == series_dir or series_dir in path.parents for series_dir in claimed_series
-            ):
-                # an ancestor series already claimed this subtree
-                continue
-
-            try:
-                experiment = cls.from_path(path)
-            except (JSONDecodeError, DaciteError) as exc:
-                logger.warning("Couldn't load '%s': %s", str(path), str(exc))
-                continue
-
-            if experiment.manifest.is_series:
-                claimed_series.append(path)
-
-            experiments.append(experiment)
-
-        return sorted(experiments, key=lambda exp: exp.output_dir)
-
-    def create_output_dir(self) -> Path:
-        return create_output_dir(self)
 
 
 class Trial(Experiment[ConfigClass]):
@@ -521,3 +613,100 @@ class Series(Experiment[ConfigClass]):
         else:
             assert len(self.trials) == 1
             yield self.trials[0]
+
+
+def load(
+    path: str | PathLike,
+    *,
+    config_cls: type[ConfigClass] | None = None,
+    load_series_trials: bool = True,
+) -> Experiment:
+    """Load the experiment at `path`.
+
+    `path` may be an experiment directory or a manifest file inside it.
+    A directory whose manifest describes a series yields a `Series`
+    whose trials are loaded with their manifests; a singular experiment
+    yields a `Trial`. Pass `config_cls` to enable `.config` on the
+    loaded experiments.
+
+    Raises `cordage.exceptions.ManifestLoadError` if the manifest is
+    missing, unreadable, malformed, or inconsistent; the original error
+    is available as `__cause__`.
+    """
+    try:
+        manifest = load_manifest(path)
+
+        experiment: Experiment
+        if not manifest.is_series:
+            experiment = Trial(manifest, config_cls=config_cls)
+
+        else:
+            experiment = Series(manifest, config_cls=config_cls)
+            if load_series_trials:
+                for trial in experiment:
+                    assert trial.manifest.output_dir is not None
+                    if trial.manifest.output_dir.exists():
+                        trial.load_data()
+
+        experiment.manifest.load_annotations()
+    except (CordageError, ValueError, RuntimeError, OSError) as exc:
+        msg = f"Couldn't load '{path}': {exc}"
+        raise ManifestLoadError(msg) from exc
+
+    return experiment
+
+
+def scan(
+    results_path: str | PathLike,
+    *,
+    skip_hidden: bool = True,
+    errors: Literal["raise", "warn", "skip"] = "warn",
+) -> list[Experiment]:
+    """Load all experiments below `results_path`.
+
+    Series claim their subtree, so their member trials are not returned
+    separately. Broken manifests are handled according to `errors`:
+    `"raise"` aborts on the first failure, `"warn"` logs a warning and
+    skips the manifest (the default), `"skip"` silently skips it.
+    """
+    if errors not in ("raise", "warn", "skip"):
+        msg = f"`errors` must be one of 'raise', 'warn', 'skip', got {errors!r}."
+        raise ValueError(msg)
+
+    results_path = Path(results_path)
+
+    candidates = [
+        p.parent
+        for p in results_path.rglob("*/cordage.json")
+        if not (
+            skip_hidden
+            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
+        )
+    ]
+    # shallowest first, so a series claims its subtree
+    # before its trials
+    candidates.sort(key=lambda p: (len(p.parts), str(p)))
+
+    claimed_series: list[Path] = []
+    experiments = []
+
+    for path in candidates:
+        if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
+            # an ancestor series already claimed this subtree
+            continue
+
+        try:
+            experiment = load(path)
+        except ManifestLoadError as exc:
+            if errors == "raise":
+                raise
+            if errors == "warn":
+                logger.warning("%s", str(exc))
+            continue
+
+        if experiment.manifest.is_series:
+            claimed_series.append(path)
+
+        experiments.append(experiment)
+
+    return sorted(experiments, key=lambda exp: exp.output_dir)

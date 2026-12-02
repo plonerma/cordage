@@ -1,4 +1,4 @@
-"""Tests for cordage.store (manifest/annotation persistence)."""
+"""Tests for manifest/annotation persistence."""
 
 import json
 from dataclasses import dataclass
@@ -6,16 +6,10 @@ from dataclasses import dataclass
 import pytest
 
 import cordage
+from cordage.annotations import load_annotations, save_annotations
 from cordage.exceptions import CordageError, DecodingError
-from cordage.manifest import Manifest
+from cordage.manifest import Manifest, load_manifest, manifest_path, save_manifest
 from cordage.settings import Settings
-from cordage.store import (
-    load_annotations,
-    load_manifest,
-    manifest_path,
-    save_annotations,
-    save_manifest,
-)
 
 
 def test_manifest_roundtrip(tmp_path):
@@ -90,8 +84,8 @@ def test_experiment_annotations_survive_run(settings):
         pass
 
     exp = cordage.run(func, args=[], settings=settings)
-    exp.add_tag("my-tag")
-    exp.comment = "hello #world"
+    exp.manifest.add_tag("my-tag")
+    exp.manifest.comment = "hello #world"
     exp.save_annotations()
 
     assert json.loads((exp.output_dir / "annotations.json").read_text())["tags"] == ["my-tag"]
