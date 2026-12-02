@@ -41,6 +41,8 @@ __init__ / cli / runner  →  experiment  →  manifest / annotations / settings
   TOML/YAML/JSON, empty or non-mapping document, unrecognized extension).
 - `MissingValueError` / `InvalidValueError` — the document was parsed, but a
   value is missing or invalid.
+- `ConfigConflictError` — one config source sets a path twice or gives it
+  incompatible shapes.
 - `CordageError` — everything else (I/O failures, invalid run state).
 - `ManifestLoadError` — a manifest could not be loaded (missing, unreadable,
   malformed, or inconsistent); raised by `cordage.load`/`cordage.scan`. The

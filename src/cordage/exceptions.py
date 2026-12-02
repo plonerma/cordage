@@ -10,6 +10,10 @@ class InvalidValueError(CordageError):
     pass
 
 
+class ConfigConflictError(CordageError):
+    """A config path is set twice or gets conflicting shapes."""
+
+
 class DecodingError(CordageError):
     pass
 

@@ -80,7 +80,7 @@ def test_duplicate_reserved_key_across_files_raises(settings, tmp_path, key):
     first = write_config(tmp_path, "first.json", {key: 1})
     second = write_config(tmp_path, "second.json", {key: 2})
 
-    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
         load_configs([first, second], settings=settings)
 
     assert key in str(exc.value)
@@ -93,7 +93,7 @@ def test_dotted_reserved_key_counts_as_duplicate(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"__series__.alpha": [1]})
     second = write_config(tmp_path, "second.json", {"__series__": {"beta": [2]}})
 
-    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
         load_configs([first, second], settings=settings)
 
     assert "__series__" in str(exc.value)
@@ -108,7 +108,7 @@ def test_reserved_key_in_single_file_is_allowed(settings, tmp_path):
 def test_duplicate_reserved_key_in_same_file_raises(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"__series__": {"a": 1}, "__series__.b": 2})
 
-    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
         load_configs([path], settings=settings)
 
     assert "may appear only once in a config file" in str(exc.value)
@@ -127,7 +127,7 @@ def test_reserved_keys_follow_settings(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"__grid__": 1})
     second = write_config(tmp_path, "second.json", {"__grid__": 2})
 
-    with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
         load_configs([first, second], settings=custom)
 
     assert "__grid__" in str(exc.value)
@@ -140,7 +140,7 @@ def test_duplicate_reserved_key_end_to_end(settings, tmp_path):
     def func(config: SimpleConfig):
         pass
 
-    with pytest.raises(cordage.exceptions.InvalidValueError):
+    with pytest.raises(cordage.exceptions.ConfigConflictError):
         cordage.run(func, args=[str(first), str(second)], settings=settings)
 
 

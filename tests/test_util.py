@@ -75,14 +75,39 @@ def test_nest_items_merges_dotted_and_mapping_keys(items):
     ],
     ids=["dotted-first", "mapping-first"],
 )
-def test_nest_items_dotted_key_wins_conflicting_leaf(items):
-    """The more specific dotted leaf wins over a mapping's leaf."""
-    assert nest_items(items) == {"alpha": {"a": 1, "b": 2}}
+def test_nest_items_conflicting_leaf_raises(items):
+    """A leaf spelled twice in one source is an error."""
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
+        nest_items(items)
+
+    assert "alpha.a" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [("alpha", {"a.b": 1}), ("alpha.a", {"b": 2})],
+        [("alpha.a", {"b": 2}), ("alpha", {"a.b": 1})],
+    ],
+    ids=["mapping-first", "dotted-first"],
+)
+def test_nest_items_conflict_inside_mapping_raises(items):
+    """Dots inside mappings count as paths for duplicate detection."""
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
+        nest_items(items)
+
+    assert "alpha.a.b" in str(exc.value)
+
+
+def test_nest_items_same_value_duplicate_raises():
+    """Even identical values cannot set one path twice."""
+    with pytest.raises(cordage.exceptions.ConfigConflictError):
+        nest_items([("alpha", {"a": 1}), ("alpha.a", 1)])
 
 
 def test_nest_items_scalar_blocking_dotted_key_raises():
     """A scalar where a dotted key needs a mapping is an error."""
-    with pytest.raises(cordage.exceptions.InvalidValueError):
+    with pytest.raises(cordage.exceptions.ConfigConflictError):
         nest_items([("alpha", 5), ("alpha.a", 1)])
 
 

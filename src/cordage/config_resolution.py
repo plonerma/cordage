@@ -11,7 +11,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
-from cordage.exceptions import InvalidValueError
+from cordage.exceptions import ConfigConflictError
 from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
 from cordage.type_defs import TrialIndices
@@ -65,7 +65,7 @@ def validate_config_files(
                         f"Reserved key '{name}' may appear in only one config file; "
                         f"found in {seen[name]} and {path}."
                     )
-                raise InvalidValueError(msg)
+                raise ConfigConflictError(msg)
             seen[name] = path
 
 
