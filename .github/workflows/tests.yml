@@ -10,6 +10,12 @@ on:
     - "LICENSE"
   pull_request:
     branches: [ "main" ]
+    if: ${{ !github.event.pull_request.draft }}
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
     paths-ignore:
     - "docs/"
     - "mkdocs.yml"
