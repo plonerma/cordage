@@ -10,11 +10,7 @@ on:
     - "LICENSE"
   pull_request:
     branches: [ "main" ]
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
+    types: [opened, reopened, synchronize, ready_for_review]
     paths-ignore:
     - "docs/"
     - "mkdocs.yml"
