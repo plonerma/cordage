@@ -105,6 +105,7 @@ class TestSettingsBlock:
             "_experiment_comment_key",
             "_output_dir_key",
             "strict_mode",
+            "overlap_error",
             "config_only",
             "logging_use",
             "logging_to_stream",

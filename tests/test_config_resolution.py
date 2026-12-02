@@ -316,6 +316,24 @@ def test_provenance_map_adds_with_ignore():
     assert "gamma" not in origins
 
 
+def test_overlaps_summary_limits_examples():
+    origins = ProvenanceMap()
+
+    assert origins.overlaps_summary() == ""
+
+    for i in range(12):
+        name = f"field{i}"
+        origins.add([name], Origin(kind="file", source=Path(f"{i}.json")))
+        origins.add([name], Origin(kind="cli"))
+
+    summary = origins.overlaps_summary(limit=3)
+
+    assert "'field0'" in summary
+    assert "'field2'" in summary
+    assert "'field3'" not in summary
+    assert "and 9 more" in summary
+
+
 def test_file_origins_are_field_level(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"alpha": {"a": 1}, "beta": 2})
 
@@ -379,6 +397,46 @@ def test_cli_reserved_keys_have_no_provenance(settings):
     inputs = merge_config({"__series-trial-indices": [1], "alpha": 1}, None, settings=settings)
 
     assert set(inputs.origins) == {"alpha"}
+
+
+def test_overlap_error_raises_during_merge(settings, tmp_path):
+    error_settings = replace(settings, overlap_error=True)
+    path = write_config(tmp_path, "config.json", {"alpha": 1})
+    data, origins = load_configs([path], settings=error_settings)
+
+    with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
+        merge_config({"alpha": 2}, data, origins, settings=error_settings)
+
+    assert "Config fields set by more than one source" in str(exc.value)
+    assert "'alpha'" in str(exc.value)
+    assert "winner cli" in str(exc.value)
+
+
+def test_overlap_warning_is_written_to_run_log(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"a": 1, "b": "first"})
+    second = write_config(tmp_path, "second.json", {"a": 2})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(first), str(second)], settings=settings)
+    log_text = (experiment.output_dir / settings.logging_filename).read_text()
+
+    assert "Config fields set by more than one source" in log_text
+    assert "'a'" in log_text
+    assert "winner" in log_text
+
+
+def test_provenance_is_not_written_to_manifest(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"a": 1})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path)], settings=settings)
+    manifest = json.loads((experiment.output_dir / "cordage.json").read_text())
+
+    assert "provenance" not in manifest
 
 
 def test_merge_does_not_mutate_file_origins(settings, tmp_path):
