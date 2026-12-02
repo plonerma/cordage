@@ -4,6 +4,7 @@
 and works on plain dictionaries.
 """
 
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from os import PathLike
@@ -32,6 +33,18 @@ class RunInputs:
 def load_config(path: PathLike) -> dict[str, Any]:
     """Read a configuration file into a dictionary."""
     return read_dict_from_file(path)
+
+
+def load_configs(paths: Sequence[PathLike]) -> dict[str, Any]:
+    """Load config files and merge them left to right.
+
+    Nested dictionaries are deep-merged; lists and other values from a
+    later file replace earlier ones.
+    """
+    merged: dict[str, Any] = {}
+    for path in paths:
+        nested_update(merged, nest_items(load_config(path).items()))
+    return merged
 
 
 def merge_config(

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
-from cordage.config_resolution import combine_comments, load_config, merge_config
+from cordage.config_resolution import combine_comments, load_configs, merge_config
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
@@ -223,8 +223,8 @@ class RunContext:
 
         argument_data = remove_missing_values(argument_data)
 
-        config_path = argument_data.pop(".", None)
-        file_data = load_config(config_path) if config_path is not None else None
+        config_paths = argument_data.pop(".", None)
+        file_data = load_configs(config_paths) if config_paths is not None else None
         inputs = merge_config(argument_data, file_data, settings=self.settings)
 
         series_kw: dict[str, Any] = {}

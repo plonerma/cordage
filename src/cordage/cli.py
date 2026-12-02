@@ -68,8 +68,8 @@ class RunParser:
         parser.add_argument(
             ".",
             metavar="config_file",
-            nargs="?",
-            help="Top-level config file to load (optional).",
+            nargs="*",
+            help="Top-level config files to load (optional); later files override earlier ones.",
             type=Path,
             default=MISSING,
         )
