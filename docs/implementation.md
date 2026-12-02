@@ -13,11 +13,11 @@ __init__ / cli / experiment (API)  →  runner  →  settings / manifest / annot
 
 - `cordage.utils` is a leaf package: it imports nothing from cordage except
   `cordage.exceptions` and `cordage.type_defs`.
-- `settings.py`, `manifest.py`, `series_spec.py`, `annotations.py`, `store.py`
+- `settings.py`, `manifest.py`, `series_spec.py`, `annotations.py`
   never import `runner`, `cli`, or `experiment`.
 - `series_spec.py` performs no I/O.
 - `runner.py` is the only module that creates or removes output directories
-  and writes `cordage.json` / `annotations.json` (via `store.py`).
+  and writes `cordage.json` / `annotations.json` (via `manifest.py` / `annotations.py`).
 - No module-level mutable state, except the `run_stack` context variable.
 - `cordage/__init__.py` defines the public API (`__all__`); everything else
   is internal.

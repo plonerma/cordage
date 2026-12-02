@@ -1,4 +1,4 @@
-"""Tests for cordage.store (manifest/annotation persistence)."""
+"""Tests for manifest/annotation persistence."""
 
 import json
 from dataclasses import dataclass
@@ -9,13 +9,8 @@ import cordage
 from cordage.exceptions import CordageError, DecodingError
 from cordage.manifest import Manifest
 from cordage.settings import Settings
-from cordage.store import (
-    load_annotations,
-    load_manifest,
-    manifest_path,
-    save_annotations,
-    save_manifest,
-)
+from cordage.annotations import load_annotations, save_annotations
+from cordage.manifest import load_manifest, manifest_path, save_manifest
 
 
 def test_manifest_roundtrip(tmp_path):

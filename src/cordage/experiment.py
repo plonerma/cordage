@@ -33,7 +33,7 @@ from cordage.series_spec import (
     validate_trial_indices,
 )
 from cordage.settings import Settings
-from cordage.store import load_manifest, manifest_path, save_manifest
+from cordage.manifest import Manifest, load_manifest, manifest_path
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.nested import nested_update
@@ -49,8 +49,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **manifest_fields,
     ) -> None:
-        super().__init__()
-
         if manifest is not None:
             if manifest_fields:
                 msg = "Pass either a Manifest or keyword arguments, not both."
@@ -61,6 +59,15 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
 
         self.config_cls: type[ConfigClass] | None = config_cls
         self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
+
+    @property
+    def annotations(self) -> dict:
+        """Annotations are stored on the record itself."""
+        return self.manifest.annotations
+
+    @annotations.setter
+    def annotations(self, value: dict) -> None:
+        self.manifest.annotations = value
 
     @property
     def settings(self) -> Settings:
@@ -85,7 +92,7 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         return manifest_path(self.output_dir)
 
     def save_manifest(self) -> None:
-        save_manifest(self.manifest)
+        self.manifest.save_manifest()
 
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
@@ -169,8 +176,6 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
                 )
 
             self.manifest = manifest
-
-            self.load_annotations()
         else:
             logger.warning(
                 "Experiment directory (%s) not found. Cannot load the data.",
