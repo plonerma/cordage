@@ -73,7 +73,7 @@ class TestLegacyManifestShape:
         assert end >= start
 
     def test_configuration_records_only_explicit_values(self, settings):
-        """Current behavior: defaults are NOT recorded (pinned deliberately).
+        """Current behavior: defaults are NOT recorded.
 
         This pins the pre-resolution behavior so the switch to recording
         the resolved config is visible in diffs.
@@ -143,14 +143,14 @@ class TestResultSanitization:
         ids=lambda v: str(v)[:40],
     )
     def test_result_is_sanitized(self, settings, returned, expected):
-        def func(config: SimpleConfig):
+        def func(config: SimpleConfig):  # noqa: ARG001
             return returned
 
         _, manifest = _run(settings, func)
         assert manifest["result"] == expected
 
     def test_unrepresentable_result_is_dropped(self, settings):
-        def func(config: SimpleConfig):
+        def func(config: SimpleConfig):  # noqa: ARG001
             return float("nan")
 
         _, manifest = _run(settings, func)
@@ -170,7 +170,8 @@ class TestAnnotationsTolerance:
     def test_missing_file_loads_empty(self, settings):
         exp = self._experiment(settings)
         # a completed run leaves an annotations.json behind (it always
-        # contains at least the comment field); remove it to test absence
+        # contains at least the comment field); remove it to test
+        # absence
         (exp.output_dir / "annotations.json").unlink()
         assert cordage.load(exp.output_dir).annotations == {}
 

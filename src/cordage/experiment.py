@@ -2,11 +2,11 @@ import logging
 import shutil
 from collections.abc import Iterator
 from copy import deepcopy
+from datetime import datetime, timezone
 from itertools import count
 from math import floor, log10
 from os import PathLike, getpid
 from pathlib import Path
-from datetime import datetime, timezone
 from traceback import format_exception
 from types import TracebackType
 from typing import (
@@ -16,7 +16,6 @@ from typing import (
     overload,
 )
 
-from cordage.annotations import AnnotationsMixin
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest, manifest_path
 from cordage.series_spec import (
@@ -67,7 +66,7 @@ def _make_file_handler(path: Path) -> logging.Handler:
     return handler
 
 
-class Experiment(AnnotationsMixin, Generic[ConfigClass]):
+class Experiment(Generic[ConfigClass]):
     def __init__(
         self,
         manifest: Manifest | None = None,
@@ -239,8 +238,8 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
                 else:
                     tried_paths.add(path)
 
-        # `count(1)` never terminates, so this is unreachable; it exists to
-        # make the return type explicit to type checkers.
+        # `count(1)` never terminates, so this is unreachable; it exists
+        # to make the return type explicit to type checkers.
         msg = "Could not create output directory."
         raise RuntimeError(msg)  # pragma: no cover
 
@@ -248,11 +247,12 @@ class Experiment(AnnotationsMixin, Generic[ConfigClass]):
         """Attach stream/file handlers for this run.
 
         Cordage's own messages go to the ``cordage`` logger (which does
-        not propagate to the root logger). The user's logs go to the root
-        logger; if ``capture_user_logs`` is enabled (the default), matching
-        handlers are attached to the root logger as well, so user logs land
-        in the console (top-level runs only, and only if the root logger
-        has no handlers of its own) and in the experiment's log file.
+        not propagate to the root logger). The user's logs go to the
+        root logger; if ``capture_user_logs`` is enabled (the default),
+        matching handlers are attached to the root logger as well, so
+        user logs land in the console (top-level runs only, and only if
+        the root logger has no handlers of its own) and in the
+        experiment's log file.
 
         All handlers are tracked on the experiment and removed again in
         ``_teardown_logging``.
@@ -624,13 +624,14 @@ def load(
     """Load the experiment at `path`.
 
     `path` may be an experiment directory or a manifest file inside it.
-    A directory whose manifest describes a series yields a `Series` whose
-    trials are loaded with their manifests; a singular experiment yields a
-    `Trial`. Pass `config_cls` to enable `.config` on the loaded experiments.
+    A directory whose manifest describes a series yields a `Series`
+    whose trials are loaded with their manifests; a singular experiment
+    yields a `Trial`. Pass `config_cls` to enable `.config` on the
+    loaded experiments.
 
     Raises `cordage.exceptions.ManifestLoadError` if the manifest is
-    missing, unreadable, malformed, or inconsistent; the original error is
-    available as `__cause__`.
+    missing, unreadable, malformed, or inconsistent; the original error
+    is available as `__cause__`.
     """
     try:
         manifest = load_manifest(path)
@@ -647,7 +648,7 @@ def load(
                     if trial.manifest.output_dir.exists():
                         trial.load_data()
 
-        experiment.load_annotations()
+        experiment.manifest.load_annotations()
     except (CordageError, ValueError, RuntimeError, OSError) as exc:
         msg = f"Couldn't load '{path}': {exc}"
         raise ManifestLoadError(msg) from exc
@@ -690,9 +691,7 @@ def scan(
     experiments = []
 
     for path in candidates:
-        if any(
-            path == series_dir or series_dir in path.parents for series_dir in claimed_series
-        ):
+        if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
             # an ancestor series already claimed this subtree
             continue
 

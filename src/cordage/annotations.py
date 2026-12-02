@@ -1,10 +1,10 @@
 """User-editable annotations for a run record.
 
 Annotations (a free-form ``comment`` string and a list of ``tags``) are
-stored in ``annotations.json`` next to ``cordage.json``. The file is meant
-to be edited by hand while a run is in progress, so loading is tolerant:
-a missing or malformed file yields empty annotations (with a warning)
-instead of an error.
+stored in ``annotations.json`` next to ``cordage.json``. The file is
+meant to be edited by hand while a run is in progress, so loading is
+tolerant: a missing or malformed file yields empty annotations (with a
+warning) instead of an error.
 """
 
 import json
@@ -63,6 +63,8 @@ class AnnotationsMixin:
     Expects the mixed-in class to provide ``output_dir`` and the
     ``annotations`` dict field (or property).
     """
+
+    output_dir: Path | None
 
     @property
     def annotations_path(self) -> Path:

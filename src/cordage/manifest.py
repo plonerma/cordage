@@ -1,9 +1,9 @@
 """The run record.
 
-A single :class:`Manifest` captures everything Cordage persists about one
-run: the contents of ``cordage.json`` (written by Cordage) plus the
-user-editable ``annotations.json`` (tags and comment) sitting next to it.
-The two files have different writers and tolerances: the manifest is
+A single :class:`Manifest` captures everything Cordage persists about
+one run: the contents of ``cordage.json`` (written by Cordage) plus the
+user-editable ``annotations.json`` (tags and comment) sitting next to
+it. The two files have different writers and tolerances: the manifest is
 machine-written and its loading is strict about versioning, annotations
 load tolerantly.
 """
@@ -104,7 +104,7 @@ class Manifest(AnnotationsMixin):
 
     additional_info: dict = field(default_factory=dict)
 
-    # user-editable; persisted to annotations.json, never to cordage.json
+    # user-editable; persisted to annotations.json
     annotations: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
@@ -138,7 +138,7 @@ class Manifest(AnnotationsMixin):
     @classmethod
     def from_dict(cls, data: Mapping) -> "Manifest":
         data = dict(data)
-        # tolerate (and ignore) annotations smuggled into the manifest file
+        # ignore annotations smuggled into the manifest file
         data.pop("annotations", None)
 
         version = data.get("manifest_version")
@@ -159,7 +159,7 @@ class Manifest(AnnotationsMixin):
             raise DecodingError(msg)
         return from_dict(cls, data)
 
-    # --- persistence --------------------------------------------------------
+    # --- persistence --------------------------------------------------
 
     def save_manifest(self) -> None:
         save_manifest(self)

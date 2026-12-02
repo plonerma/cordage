@@ -38,7 +38,7 @@ def test_manifest_loading_config_class_casting(settings):
 
 def test_trial_series_loading(settings, resources_path, capsys):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
-        cordage_trial.add_tag(config.alpha.b)
+        cordage_trial.manifest.add_tag(config.alpha.b)
 
         logger.warning("Trial with alpha.b=%s", config.alpha.b)
 
@@ -76,7 +76,7 @@ def test_trial_series_loading(settings, resources_path, capsys):
         config = trial.manifest.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
-        assert trial.has_tag(f"b{i + 1}")
+        assert trial.manifest.has_tag(f"b{i + 1}")
 
         assert isinstance(trial.manifest.start_time, datetime)
 
@@ -97,7 +97,7 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
 def test_trial_series_loading_with_config_class(settings, resources_path):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
-        cordage_trial.add_tag(config.alpha.b)
+        cordage_trial.manifest.add_tag(config.alpha.b)
 
         logger.warning("Trial with alpha.b=%s", config.alpha.b)
 
@@ -209,4 +209,4 @@ def test_load_broken_manifest_raises_manifest_load_error(settings):
 
 def test_scan_rejects_invalid_errors(settings):
     with pytest.raises(ValueError, match="errors"):
-        cordage.scan(settings.base_output_dir, errors="ignore")
+        cordage.scan(settings.base_output_dir, errors="invalid_value")  # ty: ignore[invalid-argument-type]

@@ -244,7 +244,7 @@ class RunContext:
         )
 
         if not self.settings.config_only:
-            series.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
+            series.manifest.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
 
         logger.debug("%d experiments found in configuration", len(series))
 
@@ -281,7 +281,7 @@ class RunContext:
             )
 
             if comment is not None:
-                trial.comment = comment
+                trial.manifest.comment = comment
 
             return trial
 
@@ -298,7 +298,7 @@ class RunContext:
                 additional_info={"description": self.description},
             )
             if comment is not None:
-                series.comment = comment
+                series.manifest.comment = comment
             return series
 
     def execute(self, experiment: "Experiment") -> None:

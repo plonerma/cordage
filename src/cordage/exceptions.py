@@ -25,4 +25,3 @@ class ManifestLoadError(CordageError):
     missing, unreadable, malformed, or inconsistent (e.g. an invalid
     series). The original error is available as ``__cause__``.
     """
-
