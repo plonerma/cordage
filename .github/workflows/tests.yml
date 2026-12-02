@@ -1,6 +1,7 @@
 name: Tests
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "main" ]
     paths-ignore:
@@ -10,6 +11,7 @@ on:
     - "LICENSE"
   pull_request:
     branches: [ "main" ]
+    types: [opened, reopened, synchronize, ready_for_review]
     paths-ignore:
     - "docs/"
     - "mkdocs.yml"
@@ -19,6 +21,7 @@ on:
 jobs:
   test:
     name: "Test & Coverage"
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

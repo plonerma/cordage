@@ -2,11 +2,14 @@
 
 import dataclasses
 from collections.abc import Generator, Iterable, Mapping
+from copy import deepcopy
 from typing import (
     Any,
     Literal,
     overload,
 )
+
+from cordage.exceptions import ConfigConflictError
 
 
 # no separator
@@ -59,37 +62,70 @@ def nested_update(target_dict: dict, update_dict: Mapping) -> dict:
     return target_dict
 
 
+def _set_nested(
+    target: dict[Any, Any],
+    key: str | tuple[Any, ...],
+    value: Any,
+    *,
+    seen: dict[tuple[Any, ...], tuple[str, ...]],
+    prefix: tuple[Any, ...] = (),
+    raw_prefix: tuple[str, ...] = (),
+) -> None:
+    """Place a value at its path; reject duplicates and conflicts."""
+    parts: tuple[Any, ...] = key if isinstance(key, tuple) else tuple(str(key).split("."))
+    full = (*prefix, *parts)
+    label = ".".join(str(p) for p in key) if isinstance(key, tuple) else str(key)
+    spelling = (*raw_prefix, label)
+    path = ".".join(str(p) for p in full)
+
+    if full in seen:
+        first = " -> ".join(seen[full])
+        second = " -> ".join(spelling)
+        msg = f"Key '{path}' is set more than once: as '{first}' and '{second}'."
+        raise ConfigConflictError(msg)
+    seen[full] = spelling
+
+    node = target
+    for i, part in enumerate(parts[:-1]):
+        child = node.get(part)
+        if child is None:
+            child = {}
+            node[part] = child
+        elif not isinstance(child, dict):
+            blocked = ".".join(str(p) for p in (*prefix, *parts[: i + 1]))
+            msg = f"Cannot nest '{path}': a non-mapping value is at '{blocked}'."
+            raise ConfigConflictError(msg)
+        node = child
+
+    leaf = parts[-1]
+    existing = node.get(leaf)
+    if isinstance(value, Mapping):
+        if existing is not None and not isinstance(existing, dict):
+            msg = f"Cannot set '{path}' to a mapping: a scalar already exists there."
+            raise ConfigConflictError(msg)
+        container = existing if isinstance(existing, dict) else {}
+        for sub_key, sub_value in value.items():
+            _set_nested(container, sub_key, sub_value, seen=seen, prefix=full, raw_prefix=spelling)
+        node[leaf] = container
+    else:
+        if isinstance(existing, dict):
+            msg = f"Cannot set '{path}' to a scalar: a mapping already exists there."
+            raise ConfigConflictError(msg)
+        node[leaf] = deepcopy(value)
+
+
 def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[str, Any]:
-    """Unflatten a dict.
+    """Unflatten dotted or tuple keys into a nested dictionary.
 
-    If any keys contain '.', sub-dicts will be created.
+    Dots are path separators at every level, including inside
+    mapping values. A path may be set only once per source;
+    duplicates and shape conflicts raise ConfigConflictError.
     """
-    nested_dict: dict[str, Any] = {}
-    dicts_to_nest: list[str] = []
+    nested_dict: dict[Any, Any] = {}
+    seen: dict[tuple[Any, ...], tuple[str, ...]] = {}
 
-    for k, v in flat_items:
-        k_tuple: tuple[Any, ...]
-        if isinstance(k, tuple):
-            k_tuple = k
-        else:
-            # if key is of the form "a.b", split into tuple
-            k_tuple = tuple(k.split("."))
-
-        prefix = k_tuple[0]
-        remainder = k_tuple[1:]
-
-        if len(remainder) == 0:
-            nested_dict[prefix] = v
-
-        else:
-            if prefix not in nested_dict:
-                nested_dict[prefix] = {}
-                dicts_to_nest.append(prefix)
-
-            nested_dict[prefix][remainder] = v
-
-    for k in dicts_to_nest:
-        nested_dict[k] = nest_items(nested_dict[k].items())
+    for key, value in flat_items:
+        _set_nested(nested_dict, key, value, seen=seen)
 
     return nested_dict
 
