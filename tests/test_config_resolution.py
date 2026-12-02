@@ -5,11 +5,25 @@ and reserved-key extraction are pinned independently of config-class
 construction.
 """
 
+import json
 from dataclasses import replace
 
 import pytest
+from config_classes import SimpleConfig
 
-from cordage.config_resolution import combine_comments, load_config, merge_config
+import cordage
+from cordage.config_resolution import (
+    combine_comments,
+    load_config,
+    load_configs,
+    merge_config,
+)
+
+
+def write_config(tmp_path, name, data):
+    path = tmp_path / name
+    path.write_text(json.dumps(data))
+    return path
 
 
 def test_load_config(tmp_path):
@@ -17,6 +31,45 @@ def test_load_config(tmp_path):
     path.write_text('{"alpha": {"a": 1}, "beta": 2}')
 
     assert load_config(path) == {"alpha": {"a": 1}, "beta": 2}
+
+
+def test_load_configs_no_files():
+    assert load_configs([]) == {}
+
+
+def test_load_configs_single_file(tmp_path):
+    path = write_config(tmp_path, "one.json", {"alpha": {"a": 1}, "beta": 2})
+
+    assert load_configs([path]) == {"alpha": {"a": 1}, "beta": 2}
+
+
+def test_load_configs_later_file_wins(tmp_path):
+    first = write_config(tmp_path, "first.json", {"alpha": 1, "beta": 2})
+    second = write_config(tmp_path, "second.json", {"alpha": 3})
+
+    assert load_configs([first, second]) == {"alpha": 3, "beta": 2}
+    assert load_configs([second, first]) == {"alpha": 1, "beta": 2}
+
+
+def test_load_configs_deep_merges_nested_dicts(tmp_path):
+    first = write_config(tmp_path, "first.json", {"alpha": {"a": 1, "b": 2}})
+    second = write_config(tmp_path, "second.json", {"alpha": {"b": 3, "c": 4}})
+
+    assert load_configs([first, second]) == {"alpha": {"a": 1, "b": 3, "c": 4}}
+
+
+def test_load_configs_replaces_lists(tmp_path):
+    first = write_config(tmp_path, "first.json", {"items": [1, 2], "keep": 1})
+    second = write_config(tmp_path, "second.json", {"items": [3]})
+
+    assert load_configs([first, second]) == {"items": [3], "keep": 1}
+
+
+def test_load_configs_normalizes_dotted_keys_before_merge(tmp_path):
+    first = write_config(tmp_path, "first.json", {"alpha.a": 1, "alpha.b": 2})
+    second = write_config(tmp_path, "second.json", {"alpha.c": 3})
+
+    assert load_configs([first, second]) == {"alpha": {"a": 1, "b": 2, "c": 3}}
 
 
 @pytest.mark.parametrize(
@@ -149,3 +202,23 @@ def test_config_only_still_extracts_series_keys(settings):
     assert inputs.cli_comment is None
     assert inputs.file_comment is None
     assert inputs.base_config == {"alpha": {"b": 3}, "__cordage-comment__": "from file"}
+
+
+def test_multiple_positional_files_end_to_end(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"a": 1, "b": "from first"})
+    second = write_config(tmp_path, "second.json", {"b": "from second"})
+
+    def func(config: SimpleConfig):
+        assert config == SimpleConfig(a=1, b="from second")
+
+    cordage.run(func, args=[str(first), str(second)], settings=settings)
+
+
+def test_cli_overrides_all_config_files(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"a": 1, "b": "from first"})
+    second = write_config(tmp_path, "second.json", {"a": 2, "b": "from second"})
+
+    def func(config: SimpleConfig):
+        assert config == SimpleConfig(a=9, b="from second")
+
+    cordage.run(func, args=[str(first), str(second), "--a", "9"], settings=settings)
