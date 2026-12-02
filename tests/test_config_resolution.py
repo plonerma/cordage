@@ -7,6 +7,7 @@ construction.
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from config_classes import SimpleConfig
@@ -18,12 +19,18 @@ from cordage.config_resolution import (
     load_configs,
     merge_config,
 )
+from cordage.utils.provenance import Origin, ProvenanceMap
 
 
 def write_config(tmp_path, name, data):
     path = tmp_path / name
     path.write_text(json.dumps(data))
     return path
+
+
+def loaded(paths, settings):
+    data, _ = load_configs(paths, settings=settings)
+    return data
 
 
 def test_load_config(tmp_path):
@@ -34,42 +41,42 @@ def test_load_config(tmp_path):
 
 
 def test_load_configs_no_files(settings):
-    assert load_configs([], settings=settings) == {}
+    assert loaded([], settings=settings) == {}
 
 
 def test_load_configs_single_file(settings, tmp_path):
     path = write_config(tmp_path, "one.json", {"alpha": {"a": 1}, "beta": 2})
 
-    assert load_configs([path], settings=settings) == {"alpha": {"a": 1}, "beta": 2}
+    assert loaded([path], settings=settings) == {"alpha": {"a": 1}, "beta": 2}
 
 
 def test_load_configs_later_file_wins(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha": 1, "beta": 2})
     second = write_config(tmp_path, "second.json", {"alpha": 3})
 
-    assert load_configs([first, second], settings=settings) == {"alpha": 3, "beta": 2}
-    assert load_configs([second, first], settings=settings) == {"alpha": 1, "beta": 2}
+    assert loaded([first, second], settings=settings) == {"alpha": 3, "beta": 2}
+    assert loaded([second, first], settings=settings) == {"alpha": 1, "beta": 2}
 
 
 def test_load_configs_deep_merges_nested_dicts(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha": {"a": 1, "b": 2}})
     second = write_config(tmp_path, "second.json", {"alpha": {"b": 3, "c": 4}})
 
-    assert load_configs([first, second], settings=settings) == {"alpha": {"a": 1, "b": 3, "c": 4}}
+    assert loaded([first, second], settings=settings) == {"alpha": {"a": 1, "b": 3, "c": 4}}
 
 
 def test_load_configs_replaces_lists(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"items": [1, 2], "keep": 1})
     second = write_config(tmp_path, "second.json", {"items": [3]})
 
-    assert load_configs([first, second], settings=settings) == {"items": [3], "keep": 1}
+    assert loaded([first, second], settings=settings) == {"items": [3], "keep": 1}
 
 
 def test_load_configs_normalizes_dotted_keys_before_merge(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha.a": 1, "alpha.b": 2})
     second = write_config(tmp_path, "second.json", {"alpha.c": 3})
 
-    assert load_configs([first, second], settings=settings) == {"alpha": {"a": 1, "b": 2, "c": 3}}
+    assert loaded([first, second], settings=settings) == {"alpha": {"a": 1, "b": 2, "c": 3}}
 
 
 @pytest.mark.parametrize(
@@ -81,7 +88,7 @@ def test_duplicate_reserved_key_across_files_raises(settings, tmp_path, key):
     second = write_config(tmp_path, "second.json", {key: 2})
 
     with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
-        load_configs([first, second], settings=settings)
+        loaded([first, second], settings=settings)
 
     assert key in str(exc.value)
     assert "may appear in only one config file" in str(exc.value)
@@ -94,7 +101,7 @@ def test_dotted_reserved_key_counts_as_duplicate(settings, tmp_path):
     second = write_config(tmp_path, "second.json", {"__series__": {"beta": [2]}})
 
     with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
-        load_configs([first, second], settings=settings)
+        loaded([first, second], settings=settings)
 
     assert "__series__" in str(exc.value)
 
@@ -102,14 +109,14 @@ def test_dotted_reserved_key_counts_as_duplicate(settings, tmp_path):
 def test_reserved_key_in_single_file_is_allowed(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"__series__": {"alpha": [1]}, "beta": 2})
 
-    assert load_configs([path], settings=settings) == {"__series__": {"alpha": [1]}, "beta": 2}
+    assert loaded([path], settings=settings) == {"__series__": {"alpha": [1]}, "beta": 2}
 
 
 def test_duplicate_reserved_key_in_same_file_raises(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"__series__": {"a": 1}, "__series__.b": 2})
 
     with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
-        load_configs([path], settings=settings)
+        loaded([path], settings=settings)
 
     assert "may appear only once in a config file" in str(exc.value)
     assert "config.json" in str(exc.value)
@@ -119,7 +126,7 @@ def test_nested_reserved_key_is_not_top_level(settings, tmp_path):
     first = write_config(tmp_path, "first.json", {"alpha": {"__series__": 1}})
     second = write_config(tmp_path, "second.json", {"alpha": {"__series__": 2}})
 
-    assert load_configs([first, second], settings=settings) == {"alpha": {"__series__": 2}}
+    assert loaded([first, second], settings=settings) == {"alpha": {"__series__": 2}}
 
 
 def test_reserved_keys_follow_settings(settings, tmp_path):
@@ -128,7 +135,7 @@ def test_reserved_keys_follow_settings(settings, tmp_path):
     second = write_config(tmp_path, "second.json", {"__grid__": 2})
 
     with pytest.raises(cordage.exceptions.ConfigConflictError) as exc:
-        load_configs([first, second], settings=custom)
+        loaded([first, second], settings=custom)
 
     assert "__grid__" in str(exc.value)
 
@@ -294,3 +301,92 @@ def test_cli_overrides_all_config_files(settings, tmp_path):
         assert config == SimpleConfig(a=9, b="from second")
 
     cordage.run(func, args=[str(first), str(second), "--a", "9"], settings=settings)
+
+
+def test_provenance_map_adds_with_ignore():
+    origins = ProvenanceMap()
+    first = Origin(kind="file", source=Path("a.json"))
+    second = Origin(kind="cli")
+
+    origins.add(["alpha"], first)
+    origins.add(["alpha", "beta", "gamma"], second, ignore=["gamma"])
+
+    assert origins["alpha"].origins == (first, second)
+    assert origins["beta"].origins == (second,)
+    assert "gamma" not in origins
+
+
+def test_file_origins_are_field_level(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"alpha": {"a": 1}, "beta": 2})
+
+    _, origins = load_configs([path], settings=settings)
+
+    assert set(origins) == {"alpha", "beta"}
+    assert origins["alpha"].origins == (Origin(kind="file", source=path),)
+    assert not origins["alpha"].is_overlap
+
+
+def test_multiple_files_record_each_source(settings, tmp_path):
+    first = write_config(tmp_path, "a.json", {"alpha": 1, "beta": 1})
+    second = write_config(tmp_path, "b.json", {"alpha": 2, "gamma": 2})
+
+    _, origins = load_configs([first, second], settings=settings)
+
+    assert set(origins) == {"alpha", "beta", "gamma"}
+    assert origins["alpha"].origins == (
+        Origin(kind="file", source=first),
+        Origin(kind="file", source=second),
+    )
+    assert origins["alpha"].winner.source == second
+    assert origins["alpha"].is_overlap
+    assert not origins["beta"].is_overlap
+
+
+def test_cli_value_appends_origin(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"alpha": {"a": 1}, "beta": 2})
+    _, file_origins = load_configs([path], settings=settings)
+    data, _ = load_configs([path], settings=settings)
+
+    inputs = merge_config({"alpha.a": 3, "gamma": 4}, data, file_origins, settings=settings)
+
+    assert inputs.origins["alpha"].origins == (
+        Origin(kind="file", source=path),
+        Origin(kind="cli"),
+    )
+    assert inputs.origins["alpha"].is_overlap
+    assert inputs.origins["gamma"].origins == (Origin(kind="cli"),)
+    assert not inputs.origins["gamma"].is_overlap
+
+
+def test_reserved_keys_have_no_provenance(settings, tmp_path):
+    path = write_config(
+        tmp_path,
+        "config.json",
+        {
+            "__series__": {"alpha": [1]},
+            "__cordage-comment__": "a comment",
+            "__series-trial-indices": [1],
+            "beta": 2,
+        },
+    )
+
+    _, origins = load_configs([path], settings=settings)
+
+    assert set(origins) == {"beta"}
+
+
+def test_cli_reserved_keys_have_no_provenance(settings):
+    inputs = merge_config({"__series-trial-indices": [1], "alpha": 1}, None, settings=settings)
+
+    assert set(inputs.origins) == {"alpha"}
+
+
+def test_merge_does_not_mutate_file_origins(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"alpha": 1})
+    _, file_origins = load_configs([path], settings=settings)
+    data, _ = load_configs([path], settings=settings)
+    before = file_origins["alpha"].origins
+
+    merge_config({"alpha": 2}, data, file_origins, settings=settings)
+
+    assert file_origins["alpha"].origins == before

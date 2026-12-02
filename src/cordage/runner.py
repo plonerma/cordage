@@ -23,6 +23,7 @@ from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
+from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.type_resolution import resolve_type_annotations
 
 if TYPE_CHECKING:
@@ -224,12 +225,11 @@ class RunContext:
         argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)
-        file_data = (
-            load_configs(config_paths, settings=self.settings)
-            if config_paths is not None
-            else None
-        )
-        inputs = merge_config(argument_data, file_data, settings=self.settings)
+        if config_paths is not None:
+            file_data, file_origins = load_configs(config_paths, settings=self.settings)
+        else:
+            file_data, file_origins = None, ProvenanceMap()
+        inputs = merge_config(argument_data, file_data, file_origins, settings=self.settings)
 
         series_kw: dict[str, Any] = {}
         if not self.settings.config_only:
