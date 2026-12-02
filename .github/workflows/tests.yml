@@ -10,7 +10,6 @@ on:
     - "LICENSE"
   pull_request:
     branches: [ "main" ]
-    if: ${{ !github.event.pull_request.draft }}
     types:
       - opened
       - reopened
@@ -25,6 +24,7 @@ on:
 jobs:
   test:
     name: "Test & Coverage"
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
