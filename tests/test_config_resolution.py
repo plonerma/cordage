@@ -84,6 +84,7 @@ def test_duplicate_reserved_key_across_files_raises(settings, tmp_path, key):
         load_configs([first, second], settings=settings)
 
     assert key in str(exc.value)
+    assert "may appear in only one config file" in str(exc.value)
     assert "first.json" in str(exc.value)
     assert "second.json" in str(exc.value)
 
@@ -110,6 +111,7 @@ def test_duplicate_reserved_key_in_same_file_raises(settings, tmp_path):
     with pytest.raises(cordage.exceptions.InvalidValueError) as exc:
         load_configs([path], settings=settings)
 
+    assert "may appear only once in a config file" in str(exc.value)
     assert "config.json" in str(exc.value)
 
 

@@ -70,7 +70,7 @@ def test_help(capfd, settings):
 
     first_line = out.split("\n")[0]
 
-    assert "[config_file]" in first_line
+    assert "[config_file ...]" in first_line
     assert "<configuration options to overwrite>" in first_line
 
 

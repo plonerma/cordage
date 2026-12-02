@@ -117,7 +117,7 @@ class RunContext:
     settings: "Settings"
     main_config_cls: type["DataclassInstance"]
 
-    usage_str: str = "%(prog)s [-h] [config_file] <configuration options to overwrite>"
+    usage_str: str = "%(prog)s [-h] [config_file ...] <configuration options to overwrite>"
 
     def __init__(
         self,

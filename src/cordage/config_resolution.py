@@ -56,9 +56,15 @@ def validate_config_files(
                 continue
             if name in seen:
                 if seen[name] == path:
-                    msg = f"Reserved key '{name}' appears more than once in {path}."
+                    msg = (
+                        f"Reserved key '{name}' may appear only once in a config file; "
+                        f"found twice in {path}."
+                    )
                 else:
-                    msg = f"Reserved key '{name}' appears in {seen[name]} and {path}."
+                    msg = (
+                        f"Reserved key '{name}' may appear in only one config file; "
+                        f"found in {seen[name]} and {path}."
+                    )
                 raise InvalidValueError(msg)
             seen[name] = path
 

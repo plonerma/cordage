@@ -39,12 +39,13 @@ Using `--help` option now shows the available configuration options.
 ``` shell-session
 $ python example.py --help
 
-usage: example.py [-h] [config_file] <configuration options to overwrite>
+usage: example.py [-h] [config_file ...] <configuration options to overwrite>
 
 Help text which will be shown.
 
 positional arguments:
-  config_file           Top-level config file to load (optional).
+  config_file           Top-level config files to load (optional); later files
+                        override earlier ones.
 
 options:
   -h, --help            show this help message and exit
