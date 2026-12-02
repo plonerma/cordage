@@ -171,6 +171,10 @@ class Experiment(Generic[ConfigClass]):
         self.save()
         self._setup_logging()
 
+        summary = self.manifest.provenance.overlaps_summary()
+        if summary:
+            logger.warning("Config fields set by more than one source: %s", summary)
+
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
 

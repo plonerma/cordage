@@ -252,10 +252,9 @@ class RunContext:
 
         logger.debug("%d experiments found in configuration", len(series))
 
-        if series.is_singular:
-            return next(iter(series))
-        else:
-            return series
+        experiment = next(iter(series)) if series.is_singular else series
+        experiment.manifest.provenance = inputs.origins
+        return experiment
 
     def from_configuration(
         self,

@@ -139,6 +139,12 @@ def merge_config(
 
     origins.add(cli_data, Origin(kind="cli"), ignore=reserved_keys)
 
+    if settings.overlap_error:
+        summary = origins.overlaps_summary()
+        if summary:
+            msg = f"Config fields set by more than one source: {summary}"
+            raise ConfigConflictError(msg)
+
     return RunInputs(
         base_config=base_config,
         series_spec=series_spec,

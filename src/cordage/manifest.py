@@ -24,6 +24,7 @@ from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
+from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.serialization import (
     DROPPED,
     from_dict,
@@ -104,6 +105,8 @@ class Manifest(AnnotationsMixin):
 
     additional_info: dict = field(default_factory=dict)
 
+    provenance: ProvenanceMap = field(default_factory=ProvenanceMap)
+
     # user-editable; persisted to annotations.json
     annotations: dict[str, Any] = field(default_factory=dict, repr=False)
 
@@ -133,6 +136,8 @@ class Manifest(AnnotationsMixin):
         data = to_dict(self)
         # annotations live in annotations.json, not in cordage.json
         data.pop("annotations", None)
+        # provenance is held in memory until it is persisted
+        data.pop("provenance", None)
         return data
 
     @classmethod
@@ -140,6 +145,7 @@ class Manifest(AnnotationsMixin):
         data = dict(data)
         # ignore annotations smuggled into the manifest file
         data.pop("annotations", None)
+        data.pop("provenance", None)
 
         version = data.get("manifest_version")
         if version is None:

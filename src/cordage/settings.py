@@ -49,6 +49,8 @@ class Settings:
 
     strict_mode: bool = True
 
+    overlap_error: bool = False
+
     config_only: bool = False
 
     # Determines the logging behavior
