@@ -92,9 +92,9 @@ def load_configs(
     merged: dict[str, Any] = {}
     for path, data in files:
         origins.merge_source(
-            merged,
-            nest_items(data.items()),
-            Origin(kind="file", source=Path(path)),
+            config=merged,
+            update=nest_items(data.items()),
+            origin=Origin(kind="file", source=Path(path)),
             ignore=ignored_keys,
         )
     return merged, origins
@@ -141,14 +141,19 @@ def merge_config(
     else:
         base_config = cli_data
 
-    origins.merge_source(base_config, cli_data, Origin(kind="cli"), ignore=ignored_keys)
+    origins.merge_source(
+        config=base_config,
+        update=cli_data,
+        origin=Origin(kind="cli"),
+        ignore=ignored_keys,
+    )
 
     trial_indices = base_config.pop(settings._trial_indices_key, None)
     chosen_output_dir = cli_output_dir if cli_output_dir is not None else file_output_dir
     output_dir = Path(chosen_output_dir) if chosen_output_dir is not None else None
 
     if cli_output_dir is not None:
-        origins.add([output_dir_key], Origin(kind="cli"))
+        origins.add((output_dir_key,), Origin(kind="cli"))
 
     origins.check_overlaps(error=settings.overlap_error)
 
@@ -173,7 +178,7 @@ def record_generated_output_dir(
     if settings.config_only or config_cls is None or key in origins:
         return
     if config_output_dir_type(config_cls, key) is not None:
-        origins.add([key], Origin(kind="generated"))
+        origins.add((key,), Origin(kind="generated"))
 
 
 def combine_comments(file_comment: str | None, cli_comment: str | None) -> str:

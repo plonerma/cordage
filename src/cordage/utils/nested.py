@@ -51,17 +51,6 @@ def flattened_items(
             yield sep.join(flat_k), v
 
 
-def nested_update(target_dict: dict, update_dict: Mapping) -> dict:
-    """Update a nested dictionary."""
-    for k, v in update_dict.items():
-        if isinstance(v, Mapping) and k in target_dict and isinstance(target_dict[k], dict):
-            nested_update(target_dict[k], v)
-        else:
-            target_dict[k] = v
-
-    return target_dict
-
-
 def _set_nested(
     target: dict[Any, Any],
     key: str | tuple[Any, ...],

@@ -11,6 +11,17 @@ if TYPE_CHECKING:
 
 ConfigClass = TypeVar("ConfigClass", bound="DataclassInstance")
 
+
+class ConfigFieldPath(tuple[str, ...]):
+    """A dotted config field path, stored as its component tuple."""
+
+    def __str__(self) -> str:
+        return ".".join(self)
+
+    def __repr__(self) -> str:
+        return f"ConfigFieldPath({str(self)!r})"
+
+
 TrialIndicesEntry = tuple[int | None, int | None] | int
 TrialIndices = list[TrialIndicesEntry]
 

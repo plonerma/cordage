@@ -1,13 +1,13 @@
 """Records where config field values came from."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from cordage.exceptions import ConfigConflictError
+from cordage.type_defs import ConfigFieldPath
 from cordage.utils.log import logger
-from cordage.utils.nested import nested_update
 
 OriginKind = Literal["default", "file", "cli", "series", "generated"]
 
@@ -54,29 +54,50 @@ class ProvenanceEntry:
         )
 
 
-class ProvenanceMap(dict[str, ProvenanceEntry]):
-    """Flat map from config field name to its provenance entry."""
+class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
+    """Flat map from config field path to its provenance entry."""
+
+    def __getitem__(self, key: tuple[str, ...]) -> ProvenanceEntry:
+        return super().__getitem__(ConfigFieldPath(key))
 
     @staticmethod
-    def _describe_overlap(name: str, entry: ProvenanceEntry) -> str:
+    def _describe_overlap(name: ConfigFieldPath, entry: ProvenanceEntry) -> str:
         """Describe one field set by more than one source."""
         sources = [str(origin) for origin in entry.origins]
         return f"'{name}' ({', '.join(sources[:-1])}; winner {sources[-1]})"
 
     def add(
         self,
-        names: Iterable[str],
+        name: tuple[str, ...],
         origin: Origin,
         *,
         ignore: Collection[str] = (),
     ) -> None:
-        """Append one origin to each named field, ignoring some."""
-        for name in names:
-            if name in ignore:
-                continue
-            previous = self.get(name)
-            recorded = previous.origins if previous is not None else ()
-            self[name] = ProvenanceEntry((*recorded, origin))
+        """Append an origin to a path, pruning conflicting paths."""
+        path = ConfigFieldPath(name)
+        if path[0] in ignore:
+            return
+
+        origins: tuple[Origin, ...]
+
+        if path in self:
+            origins = (*self[path].origins, origin)
+
+        else:
+            pruned_subtree: list[ConfigFieldPath] = []
+            for key in self:
+                if key[: len(path)] == path or path[: len(key)] == key:
+                    # One is a prefix of the other
+                    # `key` shorter -> scalar replaced by subtree
+                    # `key` longer -> subtree replaced by scalar
+                    pruned_subtree.append(key)
+
+            for key in pruned_subtree:
+                del self[key]
+
+            origins = (origin,)
+
+        self[path] = ProvenanceEntry(origins)
 
     def overlaps_summary(self, *, limit: int = 10) -> str:
         """Summarize overlapping fields, showing at most ``limit``."""
@@ -96,15 +117,33 @@ class ProvenanceMap(dict[str, ProvenanceEntry]):
 
     def merge_source(
         self,
+        *,
         config: dict[str, Any],
         update: Mapping[str, Any],
         origin: Origin,
-        *,
         ignore: Collection[str] = (),
-    ) -> None:
+        prefix: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
         """Merge a source's values and record their origin."""
-        nested_update(config, update)
-        self.add(update, origin, ignore=ignore)
+
+        for k, v in update.items():
+            name = ConfigFieldPath((*prefix, k))
+            if isinstance(v, Mapping):
+                if not isinstance(config.get(k), dict):
+                    config[k] = {}
+                self.merge_source(
+                    config=config[k],
+                    update=v,
+                    origin=origin,
+                    ignore=ignore,
+                    prefix=name,
+                )
+            else:
+                # Change value and track provenance
+                config[k] = v
+                self.add(name, origin, ignore=ignore)
+
+        return config
 
     def check_overlaps(self, *, error: bool, warn: bool = False) -> None:
         """Raise or warn about multiply-supplied fields."""

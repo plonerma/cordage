@@ -405,7 +405,11 @@ class Trial(Experiment[ConfigClass]):
             if source is None:
                 continue
             log = logger.warning if source.kind == "cli" else logger.info
-            log("Field '%s' from %s is overwritten by the trial config.", name, source)
+            log(
+                "Field '%s' from %s is overwritten by the trial config.",
+                name,
+                source,
+            )
 
     def set_output_dir(self, path: Path) -> None:
         super().set_output_dir(path)
@@ -610,7 +614,9 @@ class Series(Experiment[ConfigClass]):
                     provenance=ProvenanceMap(base_provenance),
                 )
                 trial.manifest.provenance.merge_source(
-                    trial.manifest.configuration, trial_update, Origin(kind="series")
+                    config=trial.manifest.configuration,
+                    update=trial_update,
+                    origin=Origin(kind="series"),
                 )
                 self.trials.append(trial)
 
