@@ -53,8 +53,9 @@ def build_func_kwargs(
             raise TypeError(msg)
 
         if name == settings.param_name_config:
-            # pass the configuration
-            func_kw[name] = trial.config
+            # build the typed config from the record
+            assert trial.config_cls is not None
+            func_kw[name] = trial.manifest.typed_config(trial.config_cls)
 
         elif not settings.config_only:
             if name == settings.param_name_output_dir:

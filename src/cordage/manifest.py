@@ -16,7 +16,7 @@ from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta
 from os import PathLike
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
 from cordage.exceptions import CordageError, DecodingError
@@ -31,6 +31,11 @@ from cordage.utils.serialization import (
     sanitize_for_json,
     to_dict,
 )
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
+ConfigT = TypeVar("ConfigT", bound="DataclassInstance")
 
 MANIFEST_VERSION = 1
 
@@ -131,6 +136,10 @@ class Manifest(AnnotationsMixin):
     @property
     def is_series(self) -> bool:
         return isinstance(self.configuration, dict) and "series_spec" in self.configuration
+
+    def typed_config(self, config_cls: type[ConfigT]) -> ConfigT:
+        """Build the typed config from the persisted configuration."""
+        return from_dict(config_cls, self.configuration, strict=self.settings.strict_mode)
 
     def to_dict(self) -> dict:
         data = to_dict(self)

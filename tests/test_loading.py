@@ -19,21 +19,16 @@ def test_manifest_loading_config_class_casting(settings):
 
     assert manifest_path.exists()
 
-    # try loading as dict
     experiment = cordage.load(manifest_path)
     assert isinstance(experiment, Trial)
-    with pytest.raises(AttributeError):
-        assert isinstance(experiment.config, dict)
     assert isinstance(experiment.manifest.configuration, dict)
     assert experiment.manifest.configuration["a"] == 1
     assert experiment.manifest.configuration["b"] == "2"
 
-    # try loading with config class
-    experiment = cordage.load(manifest_path, config_cls=SimpleConfig)
-    assert isinstance(experiment, Trial)
-    assert isinstance(experiment.config, SimpleConfig)
-    assert experiment.config.a == 1
-    assert experiment.config.b == "2"
+    typed = experiment.manifest.typed_config(SimpleConfig)
+    assert isinstance(typed, SimpleConfig)
+    assert typed.a == 1
+    assert typed.b == "2"
 
 
 def test_trial_series_loading(settings, resources_path, capsys):
@@ -70,9 +65,6 @@ def test_trial_series_loading(settings, resources_path, capsys):
     # after loading the series trials, the configs are merely nested
     # dictionaries
     for i, trial in enumerate(series):
-        with pytest.raises(AttributeError):
-            assert isinstance(trial.config, dict)
-
         config = trial.manifest.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
@@ -115,11 +107,10 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
 
     assert all(isinstance(trial, Trial) for trial in series)
 
-    # after loading the series trials, the configs are merely nested
-    # dictionaries
     for i, trial in enumerate(series):
-        assert isinstance(trial.config, NestedConfig)
-        assert trial.config.alpha.b == f"b{i + 1}"
+        config = trial.manifest.typed_config(NestedConfig)
+        assert isinstance(config, NestedConfig)
+        assert config.alpha.b == f"b{i + 1}"
 
 
 def test_scan_lists_series_only(settings, resources_path):

@@ -520,7 +520,7 @@ def test_series_origin_wins_over_cli(settings, tmp_path):
 
     assert [origin.kind for origin in entry.origins] == ["file", "cli", "series"]
     assert entry.winner.kind == "series"
-    assert trial.config.a == 2
+    assert trial.manifest.typed_config(SimpleConfig).a == 2
 
 
 def test_generated_origin_is_added_once(settings):
@@ -538,7 +538,7 @@ def test_generated_origin_is_added_once(settings):
     assert entry.winner.kind == "generated"
     assert sum(origin.kind == "generated" for origin in entry.origins) == 1
 
-    _ = experiment.config
+    _ = experiment.manifest.typed_config(OutputDirConfig)
     assert sum(origin.kind == "generated" for origin in entry.origins) == 1
 
 

@@ -373,31 +373,6 @@ class Trial(Experiment[ConfigClass]):
         else:
             super().__init__(configuration=config, config_cls=config_cls, **kw)
 
-        self._config: ConfigClass | None = None
-
-    @property
-    def config(self) -> ConfigClass:
-        if self._config is None:
-            if self.config_cls is None:
-                msg = (
-                    "`trial.config` is only available if the configuration was loaded with a "
-                    "configuration dataclass. You could use `trial.manifest.configuration` "
-                    "instead or pass `config_cls` to the trial initializer."
-                )
-                raise AttributeError(msg)
-
-            if self.manifest.output_dir is not None:
-                self.set_output_dir(self.manifest.output_dir)
-
-            # Create the config object
-            self._config = from_dict(
-                self.config_cls,
-                self.manifest.configuration,
-                strict=self.manifest.settings.strict_mode,
-            )
-
-        return self._config
-
     def start(self) -> None:
         super().start()
         for name, entry in self.manifest.provenance.items():
@@ -421,13 +396,6 @@ class Trial(Experiment[ConfigClass]):
 
             if output_dir_type is not None:
                 self.manifest.configuration["output_dir"] = path
-
-                if self._config is not None:
-                    setattr(
-                        self.config,
-                        self.settings.param_name_output_dir,
-                        output_dir_type(path),
-                    )
 
 
 class Series(Experiment[ConfigClass]):
