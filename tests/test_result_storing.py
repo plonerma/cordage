@@ -17,8 +17,7 @@ def test_dict_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     return_value = manifest.result
 
@@ -42,8 +41,7 @@ def test_float_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     assert isinstance(manifest.result, float)
     assert manifest.result == 0.0
@@ -64,8 +62,7 @@ def test_unserializable_return_value(settings, capsys):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     assert manifest.result is None
 

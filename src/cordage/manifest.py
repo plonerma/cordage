@@ -115,6 +115,9 @@ class Manifest(AnnotationsMixin):
     # user-editable; persisted to annotations.json
     annotations: dict[str, Any] = field(default_factory=dict, repr=False)
 
+    # loaded member records of a series; never persisted
+    member_manifests: list["Manifest"] = field(default_factory=list, repr=False)
+
     @property
     def duration(self) -> timedelta:
         if self.end_time is None or self.start_time is None:
@@ -137,9 +140,30 @@ class Manifest(AnnotationsMixin):
     def is_series(self) -> bool:
         return isinstance(self.configuration, dict) and "series_spec" in self.configuration
 
+    def has_status(self, *status: Status) -> bool:
+        """Whether the record has one of the given statuses."""
+        return len(status) == 0 or self.status in status
+
     def typed_config(self, config_cls: type[ConfigT]) -> ConfigT:
         """Build the typed config from the persisted configuration."""
         return from_dict(config_cls, self.configuration, strict=self.settings.strict_mode)
+
+    def members(self, *, reload: bool = False) -> list["Manifest"]:
+        """Load a series' members from its output directory."""
+        if not self.is_series or self.output_dir is None:
+            return []
+        if self.member_manifests and not reload:
+            return self.member_manifests
+
+        members = []
+        for child in sorted(self.output_dir.iterdir()):
+            if not child.is_dir() or not (child / "cordage.json").exists():
+                continue
+            member = load_manifest(child)
+            member.load_annotations()
+            members.append(member)
+        self.member_manifests = members
+        return members
 
     def to_dict(self) -> dict:
         data = to_dict(self)
@@ -147,6 +171,8 @@ class Manifest(AnnotationsMixin):
         data.pop("annotations", None)
         # provenance is held in memory until it is persisted
         data.pop("provenance", None)
+        # series members are loaded on demand, not persisted
+        data.pop("member_manifests", None)
         return data
 
     @classmethod
@@ -155,6 +181,7 @@ class Manifest(AnnotationsMixin):
         # ignore annotations smuggled into the manifest file
         data.pop("annotations", None)
         data.pop("provenance", None)
+        data.pop("member_manifests", None)
 
         version = data.get("manifest_version")
         if version is None:

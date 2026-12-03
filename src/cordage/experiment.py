@@ -143,9 +143,6 @@ class Experiment(Generic[ConfigClass]):
     def status(self) -> Status:
         return self.manifest.status
 
-    def has_status(self, *status: Status) -> bool:
-        return len(status) == 0 or self.status in status
-
     @property
     def result(self) -> Any:
         return self.manifest.result
@@ -613,16 +610,13 @@ class Series(Experiment[ConfigClass]):
 def load(
     path: str | PathLike,
     *,
-    config_cls: type[ConfigClass] | None = None,
     load_series_trials: bool = True,
-) -> Experiment:
-    """Load the experiment at `path`.
+) -> Manifest:
+    """Load the manifest at `path`.
 
     `path` may be an experiment directory or a manifest file inside it.
-    A directory whose manifest describes a series yields a `Series`
-    whose trials are loaded with their manifests; a singular experiment
-    yields a `Trial`. Pass `config_cls` to enable `.config` on the
-    loaded experiments.
+    For a series, members are loaded when `load_series_trials` is set;
+    access them with `Manifest.members()`.
 
     Raises `cordage.exceptions.ManifestLoadError` if the manifest is
     missing, unreadable, malformed, or inconsistent; the original error
@@ -630,25 +624,14 @@ def load(
     """
     try:
         manifest = load_manifest(path)
-
-        experiment: Experiment
-        if not manifest.is_series:
-            experiment = Trial(manifest, config_cls=config_cls)
-
-        else:
-            experiment = Series(manifest, config_cls=config_cls)
-            if load_series_trials:
-                for trial in experiment:
-                    assert trial.manifest.output_dir is not None
-                    if trial.manifest.output_dir.exists():
-                        trial.load_data()
-
-        experiment.manifest.load_annotations()
+        manifest.load_annotations()
+        if load_series_trials and manifest.is_series:
+            manifest.members()
     except (CordageError, ValueError, RuntimeError, OSError) as exc:
         msg = f"Couldn't load '{path}': {exc}"
         raise ManifestLoadError(msg) from exc
 
-    return experiment
+    return manifest
 
 
 def scan(
@@ -656,10 +639,10 @@ def scan(
     *,
     skip_hidden: bool = True,
     errors: Literal["raise", "warn", "skip"] = "warn",
-) -> list[Experiment]:
-    """Load all experiments below `results_path`.
+) -> list[Manifest]:
+    """Load all manifests below `results_path`.
 
-    Series claim their subtree, so their member trials are not returned
+    Series claim their subtree, so their members are not returned
     separately. Broken manifests are handled according to `errors`:
     `"raise"` aborts on the first failure, `"warn"` logs a warning and
     skips the manifest (the default), `"skip"` silently skips it.
@@ -683,7 +666,7 @@ def scan(
     candidates.sort(key=lambda p: (len(p.parts), str(p)))
 
     claimed_series: list[Path] = []
-    experiments = []
+    manifests: list[Manifest] = []
 
     for path in candidates:
         if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
@@ -691,7 +674,7 @@ def scan(
             continue
 
         try:
-            experiment = load(path)
+            manifest = load(path)
         except ManifestLoadError as exc:
             if errors == "raise":
                 raise
@@ -699,9 +682,9 @@ def scan(
                 logger.warning("%s", str(exc))
             continue
 
-        if experiment.manifest.is_series:
+        if manifest.is_series:
             claimed_series.append(path)
 
-        experiments.append(experiment)
+        manifests.append(manifest)
 
-    return sorted(experiments, key=lambda exp: exp.output_dir)
+    return sorted(manifests, key=lambda manifest: manifest.output_dir or Path())

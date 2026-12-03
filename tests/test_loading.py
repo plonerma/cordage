@@ -4,7 +4,6 @@ import pytest
 from config_classes import NestedConfig, SimpleConfig
 
 import cordage
-from cordage import Series, Trial
 from cordage.utils.log import logger
 
 
@@ -19,13 +18,13 @@ def test_manifest_loading_config_class_casting(settings):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    assert isinstance(experiment, Trial)
-    assert isinstance(experiment.manifest.configuration, dict)
-    assert experiment.manifest.configuration["a"] == 1
-    assert experiment.manifest.configuration["b"] == "2"
+    manifest = cordage.load(manifest_path)
+    assert isinstance(manifest, cordage.Manifest)
+    assert isinstance(manifest.configuration, dict)
+    assert manifest.configuration["a"] == 1
+    assert manifest.configuration["b"] == "2"
 
-    typed = experiment.manifest.typed_config(SimpleConfig)
+    typed = manifest.typed_config(SimpleConfig)
     assert isinstance(typed, SimpleConfig)
     assert typed.a == 1
     assert typed.b == "2"
@@ -43,11 +42,12 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
     series = cordage.scan(settings.base_output_dir)[0]
 
-    assert isinstance(series, Series)
+    assert isinstance(series, cordage.Manifest)
+    assert series.is_series
 
-    assert len(series) == 5
-
-    assert all(isinstance(trial, Trial) for trial in series)
+    members = series.members()
+    assert len(members) == 5
+    assert all(isinstance(trial, cordage.Manifest) for trial in members)
 
     # test log stream
     captured = capsys.readouterr()
@@ -64,18 +64,19 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
     # after loading the series trials, the configs are merely nested
     # dictionaries
-    for i, trial in enumerate(series):
-        config = trial.manifest.configuration
+    for i, trial in enumerate(members):
+        config = trial.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
-        assert trial.manifest.has_tag(f"b{i + 1}")
+        assert trial.has_tag(f"b{i + 1}")
 
-        assert isinstance(trial.manifest.start_time, datetime)
+        assert isinstance(trial.start_time, datetime)
 
         # test logging was performed correctly
-        assert trial.log_path.exists()
+        log_path = trial.output_dir / settings.logging_filename
+        assert log_path.exists()
 
-        with trial.log_path.open("r") as fp:
+        with log_path.open("r") as fp:
             log_lines = list(fp)
 
             for j in range(3):
@@ -99,16 +100,16 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
 
     output_dir = series.output_dir
 
-    series = cordage.load(output_dir, config_cls=NestedConfig)
+    series = cordage.load(output_dir)
 
-    assert isinstance(series, Series)
+    assert isinstance(series, cordage.Manifest)
+    assert series.is_series
 
-    assert len(series) == 5
+    members = series.members()
+    assert len(members) == 5
 
-    assert all(isinstance(trial, Trial) for trial in series)
-
-    for i, trial in enumerate(series):
-        config = trial.manifest.typed_config(NestedConfig)
+    for i, trial in enumerate(members):
+        config = trial.typed_config(NestedConfig)
         assert isinstance(config, NestedConfig)
         assert config.alpha.b == f"b{i + 1}"
 
@@ -126,7 +127,7 @@ def test_scan_lists_series_only(settings, resources_path):
     experiments = cordage.scan(settings.base_output_dir)
 
     assert len(experiments) == 1
-    assert isinstance(experiments[0], Series)
+    assert experiments[0].is_series
 
 
 def _two_runs(settings, func):
