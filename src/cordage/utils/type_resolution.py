@@ -23,7 +23,16 @@ def config_output_dir_type(
 
 def _raw_annotations(owner: Any) -> dict[str, Any]:
     if dataclasses.is_dataclass(owner):
-        return {f.name: f.type for f in dataclasses.fields(owner)}
+        raw = {f.name: f.type for f in dataclasses.fields(owner)}
+        # fields() omits InitVars; include them for resolution.
+        for name, annotation in getattr(owner, "__annotations__", {}).items():
+            if name in raw or "ClassVar" in str(annotation):
+                continue
+            if typing.get_origin(annotation) is dataclasses.InitVar or "InitVar" in str(
+                annotation
+            ):
+                raw[name] = annotation
+        return raw
     else:
         return dict(getattr(owner, "__annotations__", {}))
 

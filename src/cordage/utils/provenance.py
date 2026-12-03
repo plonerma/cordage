@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from cordage.exceptions import ConfigConflictError
-from cordage.type_defs import ConfigFieldPath
+from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
 
-OriginKind = Literal["default", "file", "cli", "series", "generated"]
+OriginKind = Literal["default", "file", "cli", "series", "generated", "default-unknown"]
 
 
 @dataclass(frozen=True)
@@ -57,8 +57,13 @@ class ProvenanceEntry:
 class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
     """Flat map from config field path to its provenance entry."""
 
-    def __getitem__(self, key: tuple[str, ...]) -> ProvenanceEntry:
+    def __getitem__(self, key: ConfigFieldPathLike) -> ProvenanceEntry:
         return super().__getitem__(ConfigFieldPath(key))
+
+    @staticmethod
+    def paths_overlap(a: ConfigFieldPath, b: ConfigFieldPath) -> bool:
+        """True if either path is a prefix of the other."""
+        return a[: len(b)] == b or b[: len(a)] == a
 
     @staticmethod
     def _describe_overlap(name: ConfigFieldPath, entry: ProvenanceEntry) -> str:
@@ -68,13 +73,13 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
 
     def add(
         self,
-        name: tuple[str, ...],
+        path: ConfigFieldPathLike,
         origin: Origin,
         *,
         ignore: Collection[str] = (),
     ) -> None:
         """Append an origin to a path, pruning conflicting paths."""
-        path = ConfigFieldPath(name)
+        path = ConfigFieldPath(path)
         if path[0] in ignore:
             return
 
@@ -84,13 +89,7 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
             origins = (*self[path].origins, origin)
 
         else:
-            pruned_subtree: list[ConfigFieldPath] = []
-            for key in self:
-                if key[: len(path)] == path or path[: len(key)] == key:
-                    # One is a prefix of the other
-                    # `key` shorter -> scalar replaced by subtree
-                    # `key` longer -> subtree replaced by scalar
-                    pruned_subtree.append(key)
+            pruned_subtree = [key for key in self if key != path and self.paths_overlap(key, path)]
 
             for key in pruned_subtree:
                 del self[key]
@@ -98,6 +97,12 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
             origins = (origin,)
 
         self[path] = ProvenanceEntry(origins)
+
+    def add_default_origin(self, path: ConfigFieldPathLike) -> None:
+        """Set a default origin unless a related path is set."""
+        candidate = ConfigFieldPath(path)
+        if not any(self.paths_overlap(key, candidate) for key in self):
+            self.add(candidate, Origin(kind="default"))
 
     def overlaps_summary(self, *, limit: int = 10) -> str:
         """Summarize overlapping fields, showing at most ``limit``."""
@@ -122,7 +127,7 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
         update: Mapping[str, Any],
         origin: Origin,
         ignore: Collection[str] = (),
-        prefix: tuple[str, ...] = (),
+        prefix: ConfigFieldPathLike = (),
     ) -> dict[str, Any]:
         """Merge a source's values and record their origin."""
 

@@ -4,12 +4,14 @@ This module is a leaf: it must not import from elsewhere in cordage.
 """
 
 from enum import Enum
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeAlias, TypeVar
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 ConfigClass = TypeVar("ConfigClass", bound="DataclassInstance")
+
+ConfigFieldPathLike: TypeAlias = tuple[str, ...]
 
 
 class ConfigFieldPath(tuple[str, ...]):
