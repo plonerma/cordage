@@ -45,7 +45,6 @@ class Settings:
     _series_spec_key: str = "__series__"
     _trial_indices_key: str = "__series-trial-indices"
     _experiment_comment_key: str = "__cordage-comment__"
-    _output_dir_key: str = "__output-dir__"
 
     strict_mode: bool = True
 
@@ -77,8 +76,12 @@ class Settings:
             self._series_spec_key,
             self._trial_indices_key,
             self._experiment_comment_key,
-            self._output_dir_key,
+            self.param_name_output_dir,
         )
+
+    def provenance_ignored_keys(self) -> tuple[str, ...]:
+        """Reserved keys left out of provenance."""
+        return tuple(key for key in self.reserved_keys() if key != self.param_name_output_dir)
 
     def validate_format_strings(self) -> None:
         dummy_time = datetime.now(timezone.utc).astimezone()

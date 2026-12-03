@@ -32,7 +32,7 @@ from cordage.series_spec import (
 from cordage.settings import Settings
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
-from cordage.utils.nested import nested_update
+from cordage.utils.provenance import Origin, ProvenanceMap
 from cordage.utils.serialization import from_dict
 from cordage.utils.type_resolution import config_output_dir_type
 
@@ -67,6 +67,9 @@ def _make_file_handler(path: Path) -> logging.Handler:
 
 
 class Experiment(Generic[ConfigClass]):
+    # Non-singular trials leave warnings to their series.
+    warn_overlaps: bool = True
+
     def __init__(
         self,
         manifest: Manifest | None = None,
@@ -168,12 +171,11 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.status = Status.RUNNING
         self.manifest.additional_info["process_id"] = getpid()
         self._create_output_dir()
-        self.save()
         self._setup_logging()
-
-        summary = self.manifest.provenance.overlaps_summary()
-        if summary:
-            logger.warning("Config fields set by more than one source: %s", summary)
+        self.manifest.provenance.check_overlaps(
+            error=self.settings.overlap_error, warn=self.warn_overlaps
+        )
+        self.save()
 
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
@@ -396,6 +398,15 @@ class Trial(Experiment[ConfigClass]):
 
         return self._config
 
+    def start(self) -> None:
+        super().start()
+        for name, entry in self.manifest.provenance.items():
+            source = entry.source_overwritten_by_series
+            if source is None:
+                continue
+            log = logger.warning if source.kind == "cli" else logger.info
+            log("Field '%s' from %s is overwritten by the trial config.", name, source)
+
     def set_output_dir(self, path: Path) -> None:
         super().set_output_dir(path)
 
@@ -554,6 +565,7 @@ class Series(Experiment[ConfigClass]):
             "additional_info": {},
             "status": Status.UNKNOWN,
             "parent_dir": None,
+            "provenance": ProvenanceMap(self.manifest.provenance),
             **kw,
         }
 
@@ -565,13 +577,18 @@ class Series(Experiment[ConfigClass]):
                 raise TypeError(msg)
             trial_manifest.additional_info.update(additional_info)
 
-        return Trial(trial_manifest, config_cls=self.config_cls)
+        trial = Trial(trial_manifest, config_cls=self.config_cls)
+        trial.warn_overlaps = self.series_spec is None
+        return trial
 
     def make_all_trials(self) -> None:
+        base_provenance = ProvenanceMap(self.manifest.provenance)
         if self.series_spec is None:
             # single trial experiment
             logger.debug("Configuration yields a single experiment.")
-            single_trial = self.make_trial(configuration=self.base_config)
+            single_trial = self.make_trial(
+                configuration=self.base_config, provenance=ProvenanceMap(base_provenance)
+            )
             single_trial.annotations = self.annotations
 
             if self.manifest.output_dir is not None:
@@ -587,13 +604,13 @@ class Series(Experiment[ConfigClass]):
             self.trials = []
 
             for i, trial_update in enumerate(self.get_trial_updates(), start=1):
-                trial_configuration: dict[str, Any] = deepcopy(self.base_config)
-
-                nested_update(trial_configuration, trial_update)
-
                 trial = self.make_trial(
-                    configuration=trial_configuration,
+                    configuration=deepcopy(self.base_config),
                     additional_info={"trial_index": i},
+                    provenance=ProvenanceMap(base_provenance),
+                )
+                trial.manifest.provenance.merge_source(
+                    trial.manifest.configuration, trial_update, Origin(kind="series")
                 )
                 self.trials.append(trial)
 

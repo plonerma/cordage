@@ -103,7 +103,6 @@ class TestSettingsBlock:
             "_series_spec_key",
             "_trial_indices_key",
             "_experiment_comment_key",
-            "_output_dir_key",
             "strict_mode",
             "overlap_error",
             "config_only",

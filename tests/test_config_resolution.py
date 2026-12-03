@@ -6,7 +6,7 @@ construction.
 """
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -81,7 +81,7 @@ def test_load_configs_normalizes_dotted_keys_before_merge(settings, tmp_path):
 
 @pytest.mark.parametrize(
     "key",
-    ["__series__", "__output-dir__", "__cordage-comment__", "__series-trial-indices"],
+    ["__series__", "output_dir", "__cordage-comment__", "__series-trial-indices"],
 )
 def test_duplicate_reserved_key_across_files_raises(settings, tmp_path, key):
     first = write_config(tmp_path, "first.json", {key: 1})
@@ -256,10 +256,41 @@ def test_comments_are_extracted_from_both_sources(settings):
 def test_output_dir_is_extracted(settings, tmp_path):
     output_dir = tmp_path / "out"
 
-    inputs = merge_config({"__output-dir__": output_dir, "alpha": 1}, None, settings=settings)
+    inputs = merge_config({"output_dir": output_dir, "alpha": 1}, None, settings=settings)
 
     assert inputs.output_dir == output_dir
     assert inputs.base_config == {"alpha": 1}
+
+
+def test_config_file_output_dir_is_used(settings, tmp_path):
+    chosen = tmp_path / "chosen"
+    path = write_config(tmp_path, "config.json", {"output_dir": str(chosen)})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path)], settings=settings)
+
+    assert experiment.output_dir == chosen
+    entry = experiment.manifest.provenance["output_dir"]
+    assert entry.origins == (Origin(kind="file", source=path),)
+
+
+def test_cli_output_dir_overrides_config_file(settings, tmp_path):
+    path = write_config(tmp_path, "config.json", {"output_dir": str(tmp_path / "from_file")})
+    chosen = tmp_path / "from_cli"
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(
+        func, args=[str(path), "--output_dir", str(chosen)], settings=settings
+    )
+
+    assert experiment.output_dir == chosen
+    entry = experiment.manifest.provenance["output_dir"]
+    assert [origin.kind for origin in entry.origins] == ["file", "cli"]
+    assert entry.winner.kind == "cli"
 
 
 def test_config_only_still_extracts_series_keys(settings):
@@ -437,6 +468,116 @@ def test_provenance_is_not_written_to_manifest(settings, tmp_path):
     manifest = json.loads((experiment.output_dir / "cordage.json").read_text())
 
     assert "provenance" not in manifest
+
+
+def test_series_origin_wins_over_cli(settings, tmp_path):
+    path = write_config(tmp_path, "series.json", {"a": 1, "__series__": {"a": [2]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path), "--a", "9"], settings=settings)
+    assert isinstance(experiment, cordage.Series)
+    trial = experiment.trials[0]
+    entry = trial.manifest.provenance["a"]
+
+    assert [origin.kind for origin in entry.origins] == ["file", "cli", "series"]
+    assert entry.winner.kind == "series"
+    assert trial.config.a == 2
+
+
+def test_generated_origin_is_added_once(settings):
+    @dataclass
+    class OutputDirConfig:
+        output_dir: Path = Path(".")
+
+    def func(config: OutputDirConfig):
+        pass
+
+    experiment = cordage.run(func, args=[], settings=settings)
+    assert isinstance(experiment, cordage.Trial)
+    entry = experiment.manifest.provenance["output_dir"]
+
+    assert entry.winner.kind == "generated"
+    assert sum(origin.kind == "generated" for origin in entry.origins) == 1
+
+    _ = experiment.config
+    assert sum(origin.kind == "generated" for origin in entry.origins) == 1
+
+
+def test_series_override_is_not_an_overlap_error(settings, tmp_path):
+    error_settings = replace(settings, overlap_error=True)
+    path = write_config(tmp_path, "series.json", {"a": 1, "__series__": {"a": [2]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path)], settings=error_settings)
+    assert isinstance(experiment, cordage.Series)
+    assert experiment.trials[0].manifest.provenance["a"].winner.kind == "series"
+
+
+def test_series_overwrite_from_file_logs_info(settings, tmp_path):
+    path = write_config(tmp_path, "series.json", {"a": 1, "__series__": {"a": [2]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path)], settings=settings)
+    assert isinstance(experiment, cordage.Series)
+    log_text = (experiment.trials[0].output_dir / settings.logging_filename).read_text()
+
+    assert "Field 'a' from file:" in log_text
+    assert "overwritten by the trial config" in log_text
+
+
+def test_series_overwrite_from_cli_logs_warning(settings, tmp_path):
+    path = write_config(tmp_path, "series.json", {"a": 1, "__series__": {"a": [2]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path), "--a", "3"], settings=settings)
+    assert isinstance(experiment, cordage.Series)
+    log_text = (experiment.trials[0].output_dir / settings.logging_filename).read_text()
+
+    assert "Field 'a' from cli is overwritten by the trial config." in log_text
+
+
+def test_output_dir_overlap_error_is_raised_during_merge(settings, tmp_path):
+    error_settings = replace(settings, overlap_error=True)
+    path = write_config(tmp_path, "config.json", {"output_dir": str(tmp_path / "from_file")})
+
+    def func(config: SimpleConfig):
+        pass
+
+    with pytest.raises(cordage.exceptions.ConfigConflictError):
+        cordage.run(
+            func,
+            args=[str(path), "--output_dir", str(tmp_path / "from_cli")],
+            settings=error_settings,
+        )
+
+
+def test_series_warns_once_for_all_trials(settings, tmp_path):
+    first = write_config(tmp_path, "first.json", {"a": 1, "b": "first"})
+    second = write_config(tmp_path, "second.json", {"a": 2})
+    series_file = write_config(tmp_path, "series.json", {"__series__": {"b": ["x", "y"]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(
+        func, args=[str(first), str(second), str(series_file)], settings=settings
+    )
+    assert isinstance(experiment, cordage.Series)
+    marker = "Config fields set by more than one source"
+    series_log = (experiment.output_dir / settings.logging_filename).read_text()
+
+    assert series_log.count(marker) == 1
+    for trial in experiment.trials:
+        trial_log = (trial.output_dir / settings.logging_filename).read_text()
+        assert marker not in trial_log
 
 
 def test_merge_does_not_mutate_file_origins(settings, tmp_path):

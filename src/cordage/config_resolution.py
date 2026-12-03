@@ -9,15 +9,19 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cordage.exceptions import ConfigConflictError
 from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
 from cordage.type_defs import TrialIndices
 from cordage.utils.dict_io import read_dict_from_file
-from cordage.utils.nested import nest_items, nested_update
+from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Origin, ProvenanceMap
+from cordage.utils.type_resolution import config_output_dir_type
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 @dataclass
@@ -83,17 +87,16 @@ def load_configs(
     files: list[tuple[PathLike, dict[str, Any]]] = [(path, load_config(path)) for path in paths]
     validate_config_files(files, settings=settings)
 
-    reserved_keys = settings.reserved_keys()
+    ignored_keys = settings.provenance_ignored_keys()
     origins = ProvenanceMap()
     merged: dict[str, Any] = {}
     for path, data in files:
-        nested_data = nest_items(data.items())
-        origins.add(
-            nested_data,
+        origins.merge_source(
+            merged,
+            nest_items(data.items()),
             Origin(kind="file", source=Path(path)),
-            ignore=reserved_keys,
+            ignore=ignored_keys,
         )
-        nested_update(merged, nested_data)
     return merged, origins
 
 
@@ -112,38 +115,42 @@ def merge_config(
     Neither input is modified.
     """
     cli_data = dict(cli_data)
-    reserved_keys = settings.reserved_keys()
+    ignored_keys = settings.provenance_ignored_keys()
     origins = ProvenanceMap(file_origins or {})
+    output_dir_key = settings.param_name_output_dir
 
     cli_comment: str | None = None
-    output_dir: Path | None = None
+    cli_output_dir: Path | None = None
     if not settings.config_only:
         cli_comment = cli_data.pop(settings._experiment_comment_key, None)
-        output_dir = cli_data.pop(settings._output_dir_key, None)
+        cli_output_dir = cli_data.pop(output_dir_key, None)
 
     cli_data = nest_items(cli_data.items())
 
     series_spec: SeriesSpec = None
     file_comment: str | None = None
+    file_output_dir: Path | None = None
     if file_data is not None:
         file_data = nest_items(deepcopy(file_data).items())
         series_spec = file_data.pop(settings._series_spec_key, None)
-        nested_update(file_data, cli_data)
+        if not settings.config_only:
+            file_output_dir = file_data.pop(output_dir_key, None)
         base_config = file_data
         if not settings.config_only:
             file_comment = base_config.pop(settings._experiment_comment_key, None)
     else:
         base_config = cli_data
 
+    origins.merge_source(base_config, cli_data, Origin(kind="cli"), ignore=ignored_keys)
+
     trial_indices = base_config.pop(settings._trial_indices_key, None)
+    chosen_output_dir = cli_output_dir if cli_output_dir is not None else file_output_dir
+    output_dir = Path(chosen_output_dir) if chosen_output_dir is not None else None
 
-    origins.add(cli_data, Origin(kind="cli"), ignore=reserved_keys)
+    if cli_output_dir is not None:
+        origins.add([output_dir_key], Origin(kind="cli"))
 
-    if settings.overlap_error:
-        summary = origins.overlaps_summary()
-        if summary:
-            msg = f"Config fields set by more than one source: {summary}"
-            raise ConfigConflictError(msg)
+    origins.check_overlaps(error=settings.overlap_error)
 
     return RunInputs(
         base_config=base_config,
@@ -154,6 +161,19 @@ def merge_config(
         file_comment=file_comment,
         origins=origins,
     )
+
+
+def record_generated_output_dir(
+    origins: ProvenanceMap,
+    config_cls: type["DataclassInstance"] | None,
+    settings: Settings,
+) -> None:
+    """Record a generated output dir when no source supplied one."""
+    key = settings.param_name_output_dir
+    if settings.config_only or config_cls is None or key in origins:
+        return
+    if config_output_dir_type(config_cls, key) is not None:
+        origins.add([key], Origin(kind="generated"))
 
 
 def combine_comments(file_comment: str | None, cli_comment: str | None) -> str:

@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
-from cordage.config_resolution import combine_comments, load_configs, merge_config
+from cordage.config_resolution import (
+    combine_comments,
+    load_configs,
+    merge_config,
+    record_generated_output_dir,
+)
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
@@ -231,6 +236,8 @@ class RunContext:
             file_data, file_origins = None, ProvenanceMap()
         inputs = merge_config(argument_data, file_data, file_origins, settings=self.settings)
 
+        record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
+
         series_kw: dict[str, Any] = {}
         if not self.settings.config_only:
             series_kw["output_dir"] = inputs.output_dir
@@ -244,17 +251,18 @@ class RunContext:
             settings=self.settings,
             status=Status.PENDING,
             additional_info={"description": self.description, "parsed_arguments": args},
+            provenance=inputs.origins,
             **series_kw,
         )
+
+        series.manifest.provenance.check_overlaps(error=self.settings.overlap_error)
 
         if not self.settings.config_only:
             series.manifest.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
 
         logger.debug("%d experiments found in configuration", len(series))
 
-        experiment = next(iter(series)) if series.is_singular else series
-        experiment.manifest.provenance = inputs.origins
-        return experiment
+        return next(iter(series)) if series.is_singular else series
 
     def from_configuration(
         self,
