@@ -22,10 +22,14 @@ def test_manifest_roundtrip(tmp_path):
     )
     save_manifest(manifest)
 
+    raw = json.loads(manifest_path(out).read_text())
+    assert raw["manifest_version"] == 1
+
     loaded = load_manifest(manifest_path(out))
     assert loaded.function == "train"
     assert loaded.configuration == {"a": 1}
     assert loaded.output_dir == out
+    assert loaded.manifest_version == 1
 
 
 def test_load_manifest_accepts_directory(tmp_path):
@@ -115,34 +119,6 @@ def test_load_manifest_missing_file(tmp_path):
 
     assert "does_not_exist.json" in str(exc_info.value)
     assert not isinstance(exc_info.value, DecodingError)
-
-
-def test_manifest_written_with_version(tmp_path):
-    out = tmp_path / "run"
-    manifest = Manifest(
-        function="train",
-        settings=Settings(base_output_dir=tmp_path),
-        configuration={"a": 1},
-        output_dir=out,
-    )
-    save_manifest(manifest)
-
-    raw = json.loads(manifest_path(out).read_text())
-    assert raw["manifest_version"] == 1
-
-
-def test_load_manifest_roundtrip_keeps_version(tmp_path):
-    out = tmp_path / "run"
-    manifest = Manifest(
-        function="train",
-        settings=Settings(base_output_dir=tmp_path),
-        configuration={"a": 1},
-        output_dir=out,
-    )
-    save_manifest(manifest)
-
-    loaded = load_manifest(manifest_path(out))
-    assert loaded.manifest_version == 1
 
 
 def _write_manifest(tmp_path, mutate):

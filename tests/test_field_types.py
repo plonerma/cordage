@@ -176,109 +176,88 @@ def test_non_init_optional_field(settings):
         cordage.run(func, args=["--a", "2", "--b", "3"], settings=settings)
 
 
-def test_str_enum(settings):
-    class Method(str, Enum):
-        A = "a"
-        B = "b"
-
-    @dataclass
-    class MethodConfig:
-        method: Method = Method.A
-
-    def f(config: MethodConfig):
-        assert isinstance(config.method, Method)
-        assert config.method == Method.B
-
-    cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
-
-    with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
+class StrMethod(str, Enum):
+    A = "a"
+    B = "b"
 
 
-def test_enum(settings):
-    class Method(Enum):
-        A = 1
-        B = 2
-
-    @dataclass
-    class MethodConfig:
-        method: Method = Method.A
-
-    def f(config: MethodConfig):
-        assert isinstance(config.method, Method)
-        assert config.method == Method.B
-
-    cordage.run(f, ["--method", "B"], config_only=True, settings=settings)
-
-    with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--method", "unknown"], config_only=True, settings=settings)
+class Method(Enum):
+    A = 1
+    B = 2
 
 
-def test_optional(settings):
-    @dataclass
-    class Config:
-        a: int | None = None
-
-    def f(config: Config):
-        assert config.a == 1
-
-    cordage.run(f, ["--a", "1"], config_only=True, settings=settings)
-
-    with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--a", "unknown"], config_only=True, settings=settings)
+@dataclass
+class StrEnumConfig:
+    method: StrMethod = StrMethod.A
 
 
-def test_string_literal_union(settings):
-    @dataclass
-    class Config:
-        key: Literal["a"] | Literal["b"] | Literal["C"]
-
-    def f(config: Config):
-        assert config.key == "a"
-
-    cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
-
-    with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
+@dataclass
+class EnumConfig:
+    method: Method = Method.A
 
 
-def test_string_literal_set(settings):
-    @dataclass
-    class Config:
-        key: Literal["a", "b", "C"]
+@dataclass
+class OptionalIntConfig:
+    a: int | None = None
 
-    def f(config: Config):
-        assert config.key == "a"
 
-    cordage.run(f, ["--key", "a"], config_only=True, settings=settings)
+@dataclass
+class LiteralUnionConfig:
+    key: Literal["a"] | Literal["b"] | Literal["C"]
+
+
+@dataclass
+class LiteralSetConfig:
+    key: Literal["a", "b", "C"]
+
+
+@dataclass
+class MixedLiteralConfig:
+    key: Literal["a"] | Literal[1] | Literal["c"] = 1
+
+
+@dataclass
+class OptionalLiteralConfig:
+    key: Literal["a"] | Literal["b"] | None
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "field", "valid_args", "expected", "expected_type"),
+    [
+        (StrEnumConfig, "method", ["--method", "B"], StrMethod.B, StrMethod),
+        (EnumConfig, "method", ["--method", "B"], Method.B, Method),
+        (OptionalIntConfig, "a", ["--a", "1"], 1, int),
+        (LiteralUnionConfig, "key", ["--key", "a"], "a", str),
+        (LiteralSetConfig, "key", ["--key", "a"], "a", str),
+        (MixedLiteralConfig, "key", [], 1, int),
+        (OptionalLiteralConfig, "key", [], None, type(None)),
+    ],
+    ids=[
+        "str-enum",
+        "enum",
+        "optional-int",
+        "literal-union",
+        "literal-set",
+        "mixed-literal",
+        "optional-literal",
+    ],
+)
+def test_field_type_parsing(settings, config_cls, field, valid_args, expected, *, expected_type):
+    def f(config):
+        value = getattr(config, field)
+        assert isinstance(value, expected_type)
+        assert value == expected
+
+    cordage.run(f, valid_args, config_cls=config_cls, config_only=True, settings=settings)
 
     with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
-
-
-def test_mixed_literal(settings):
-    @dataclass
-    class Config:
-        key: Literal["a"] | Literal[1] | Literal["c"] = 1
-
-    def f(config: Config):
-        assert config.key == 1
-
-    cordage.run(f, [], config_only=True, settings=settings)
-
-
-def test_optional_literal(settings):
-    @dataclass
-    class Config:
-        key: Literal["a"] | Literal["b"] | None
-
-    def f(config: Config):
-        assert config.key is None
-
-    cordage.run(f, [], config_only=True, settings=settings)
-
-    with pytest.raises(cordage.exceptions.InvalidValueError):
-        cordage.run(f, ["--key", "unknown"], config_only=True, settings=settings)
+        cordage.run(
+            f,
+            [f"--{field}", "unknown"],
+            config_cls=config_cls,
+            config_only=True,
+            settings=settings,
+        )
 
 
 def test_union(settings, capfd):

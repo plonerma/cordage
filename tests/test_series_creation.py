@@ -11,7 +11,7 @@ from cordage.exceptions import SeriesSpecError
 from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
-def test_trial_series_list(settings, resources_path):
+def test_series_list_creation(settings, resources_path):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001

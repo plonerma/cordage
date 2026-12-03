@@ -12,54 +12,31 @@ class ConfigWithoutOutputDir:
     b: str
 
 
-def test_func_with_output_dir_path(settings):
-    def func(config: ConfigWithoutOutputDir, output_dir: Path):
+@pytest.mark.parametrize("output_dir_type", [Path, str], ids=["path", "str"])
+def test_func_output_dir_uses_annotated_type(settings, output_dir_type):
+    def func(config: ConfigWithoutOutputDir, output_dir: output_dir_type):
         assert config.a == 1
         assert config.b == "test"
-        assert isinstance(output_dir, Path)
-        assert output_dir.exists()
+        assert isinstance(output_dir, output_dir_type)
+        if output_dir_type is Path:
+            assert output_dir.exists()
 
     cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_func_with_output_dir_str(settings):
-    def func(config: ConfigWithoutOutputDir, output_dir: str):
-        assert config.a == 1
-        assert config.b == "test"
-        assert isinstance(output_dir, str)
-
-    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
-
-
-def test_config_with_output_dir_path(settings):
+@pytest.mark.parametrize("output_dir_type", [Path, str], ids=["path", "str"])
+def test_config_output_dir_uses_annotated_type(settings, output_dir_type):
     @dataclass
     class ConfigWithOutputDir:
         a: int
         b: str
-        output_dir: Path
+        output_dir: output_dir_type
 
     def func(config: ConfigWithOutputDir):
         assert config.a == 1
         assert config.b == "test"
         assert str(config.output_dir) != "default"
-        assert isinstance(config.output_dir, Path)
-        assert config.output_dir.exists()
-
-    cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
-
-
-def test_config_with_output_dir_str(settings):
-    @dataclass
-    class ConfigWithOutputDir:
-        a: int
-        b: str
-        output_dir: str
-
-    def func(config: ConfigWithOutputDir):
-        assert config.a == 1
-        assert config.b == "test"
-        assert config.output_dir != "default"
-        assert isinstance(config.output_dir, str)
+        assert isinstance(config.output_dir, output_dir_type)
         assert Path(config.output_dir).exists()
 
     cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
@@ -99,7 +76,7 @@ def test_incorrect_output_dir_type(settings):
         cordage.run(func, args=["--a", "1", "--b", "test"], settings=settings)
 
 
-def test_manual_output_dir(settings):
+def test_manual_output_dir_with_config_field(settings):
     @dataclass
     class ConfigWithOutputDir:
         a: int

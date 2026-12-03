@@ -10,7 +10,7 @@ from cordage.runner import RunContext
 log = logging.getLogger(__name__)
 
 
-def test_trial_series_list(settings, resources_path):
+def test_series_status_and_tag_filtering(settings, resources_path):
     settings.output_dir_format = "nested/structure/experiment{collision_suffix}"
 
     series_path = settings.base_output_dir / "nested" / "structure" / "experiment"

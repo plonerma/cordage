@@ -69,7 +69,7 @@ def test_function_invalid_object_to_execute(settings):
     assert "Passed object must be Trial or Series" in str(e_info.value)
 
 
-def test_multiple_runtime_exceptions(settings):
+def test_experiment_before_start_reports_unknown_status(settings):
     manifest: cordage.Manifest = cordage.Manifest(
         function="no_function", settings=settings, configuration={}
     )

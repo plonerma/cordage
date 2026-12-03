@@ -10,7 +10,7 @@ from cordage.runner import RunContext
 log = logging.getLogger(__name__)
 
 
-def test_manual_output_dir(settings, tmp_path):
+def test_manual_output_dir_without_config_field(settings, tmp_path):
     def func(config: SimpleConfig):
         pass
 
