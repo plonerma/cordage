@@ -365,14 +365,31 @@ def test_overlaps_summary_limits_examples():
     assert "and 9 more" in summary
 
 
-def test_file_origins_are_field_level(settings, tmp_path):
+def test_file_origins_are_granular(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"alpha": {"a": 1}, "beta": 2})
 
     _, origins = load_configs([path], settings=settings)
 
-    assert set(origins) == {"alpha", "beta"}
-    assert origins["alpha"].origins == (Origin(kind="file", source=path),)
-    assert not origins["alpha"].is_overlap
+    assert set(origins) == {"alpha.a", "beta"}
+    assert origins["alpha.a"].origins == (Origin(kind="file", source=path),)
+    assert not origins["alpha.a"].is_overlap
+
+
+def test_nested_provenance_is_granular(settings, tmp_path):
+    first = write_config(
+        tmp_path,
+        "first.json",
+        {"training": {"max_grad": 1.0, "batch_size": 32}},
+    )
+    second = write_config(tmp_path, "second.json", {"training": {"lr": 0.01}})
+
+    _, origins = load_configs([first, second], settings=settings)
+
+    assert set(origins) == {"training.max_grad", "training.batch_size", "training.lr"}
+    assert origins["training.max_grad"].winner == Origin(kind="file", source=first)
+    assert origins["training.batch_size"].winner == Origin(kind="file", source=first)
+    assert origins["training.lr"].winner == Origin(kind="file", source=second)
+    assert all(not entry.is_overlap for entry in origins.values())
 
 
 def test_multiple_files_record_each_source(settings, tmp_path):
