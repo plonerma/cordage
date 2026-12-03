@@ -21,6 +21,7 @@ from cordage.config_resolution import (
     load_configs,
     merge_config,
     record_generated_output_dir,
+    resolve_defaults_with_provenance,
 )
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
@@ -239,6 +240,10 @@ class RunContext:
 
         record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
 
+        defaults, resolved_origins = resolve_defaults_with_provenance(
+            self.main_config_cls, inputs.base_config, origins=inputs.origins
+        )
+
         series_kw: dict[str, Any] = {}
         if not self.settings.config_only:
             series_kw["output_dir"] = inputs.output_dir
@@ -252,7 +257,8 @@ class RunContext:
             settings=self.settings,
             status=Status.PENDING,
             additional_info={"description": self.description, "parsed_arguments": args},
-            provenance=inputs.origins,
+            provenance=resolved_origins,
+            defaults=defaults,
             **series_kw,
         )
 

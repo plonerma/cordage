@@ -11,6 +11,7 @@ load tolerantly.
 import json
 import logging
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta
@@ -21,9 +22,10 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
 from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
-from cordage.type_defs import Status
+from cordage.type_defs import ConfigFieldPath, Status
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
+from cordage.utils.nested import nest_items
 from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.serialization import (
     DROPPED,
@@ -31,6 +33,7 @@ from cordage.utils.serialization import (
     sanitize_for_json,
     to_dict,
 )
+from cordage.utils.type_resolution import config_output_dir_type
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -88,6 +91,15 @@ def load_manifest(path: str | PathLike) -> "Manifest":
     return manifest
 
 
+def _merge_defaults(target: dict[str, Any], defaults: Mapping[str, Any]) -> None:
+    """Fill missing config values from defaults; supplied values win."""
+    for key, value in defaults.items():
+        if key not in target:
+            target[key] = deepcopy(value)
+        elif isinstance(value, Mapping) and isinstance(target[key], dict):
+            _merge_defaults(target[key], value)
+
+
 @dataclass
 class Manifest(AnnotationsMixin):
     function: str
@@ -111,6 +123,9 @@ class Manifest(AnnotationsMixin):
     additional_info: dict = field(default_factory=dict)
 
     provenance: ProvenanceMap = field(default_factory=ProvenanceMap)
+
+    # values filled from defaults; storage is decided by the writer
+    defaults: dict[ConfigFieldPath, Any] = field(default_factory=dict, repr=False)
 
     # user-editable; persisted to annotations.json
     annotations: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -144,9 +159,28 @@ class Manifest(AnnotationsMixin):
         """Whether the record has one of the given statuses."""
         return len(status) == 0 or self.status in status
 
+    def config(self, *, include_defaults: bool = True) -> dict[str, Any]:
+        """Return a view of the config values used by the run."""
+        data = deepcopy(self.configuration)
+        if include_defaults:
+            _merge_defaults(data, nest_items(self.defaults.items()))
+            for path, entry in self.provenance.items():
+                if entry.winner.kind == "default-unknown":
+                    logger.warning(
+                        "Field '%s' is left to its default factory; "
+                        "its default may change in the future.",
+                        path,
+                    )
+        return data
+
     def typed_config(self, config_cls: type[ConfigT]) -> ConfigT:
-        """Build the typed config from the persisted configuration."""
-        return from_dict(config_cls, self.configuration, strict=self.settings.strict_mode)
+        """Build typed config, injecting output dir if expected."""
+        data = self.config(include_defaults=False)
+        key = self.settings.param_name_output_dir
+        output_dir_type = config_output_dir_type(config_cls, key)
+        if output_dir_type is not None and self.output_dir is not None:
+            data[key] = output_dir_type(self.output_dir)
+        return from_dict(config_cls, data, strict=self.settings.strict_mode)
 
     def members(self, *, reload: bool = False) -> list["Manifest"]:
         """Load a series' members from its output directory."""
@@ -173,6 +207,8 @@ class Manifest(AnnotationsMixin):
         data.pop("provenance", None)
         # series members are loaded on demand, not persisted
         data.pop("member_manifests", None)
+        # default values are held in memory until the writer stores them
+        data.pop("defaults", None)
         return data
 
     @classmethod
@@ -182,6 +218,7 @@ class Manifest(AnnotationsMixin):
         data.pop("annotations", None)
         data.pop("provenance", None)
         data.pop("member_manifests", None)
+        data.pop("defaults", None)
 
         version = data.get("manifest_version")
         if version is None:

@@ -34,7 +34,6 @@ from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
 from cordage.utils.serialization import from_dict
-from cordage.utils.type_resolution import config_output_dir_type
 
 try:
     import colorlog
@@ -383,17 +382,6 @@ class Trial(Experiment[ConfigClass]):
                 source,
             )
 
-    def set_output_dir(self, path: Path) -> None:
-        super().set_output_dir(path)
-
-        if self.config_cls is not None:
-            output_dir_type = config_output_dir_type(
-                self.config_cls, self.settings.param_name_output_dir
-            )
-
-            if output_dir_type is not None:
-                self.manifest.configuration["output_dir"] = path
-
 
 class Series(Experiment[ConfigClass]):
     trials: list[Trial[ConfigClass]]
@@ -535,6 +523,7 @@ class Series(Experiment[ConfigClass]):
             "status": Status.UNKNOWN,
             "parent_dir": None,
             "provenance": ProvenanceMap(self.manifest.provenance),
+            "defaults": dict(self.manifest.defaults),
             **kw,
         }
 

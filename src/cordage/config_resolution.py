@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Union, cast, get_args, get_ori
 from cordage.exceptions import ConfigConflictError
 from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
-from cordage.type_defs import ConfigFieldPathLike, TrialIndices
+from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike, TrialIndices
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Origin, ProvenanceMap
@@ -210,6 +210,7 @@ def _resolve_field_value(
     *,
     prefix: ConfigFieldPathLike,
     origins: ProvenanceMap,
+    defaults: dict[ConfigFieldPath, Any],
 ) -> Any:
     """Fill nested defaults into a given value, without coercion."""
     annotation = _unwrap_annotation(annotation)
@@ -218,7 +219,11 @@ def _resolve_field_value(
     if dataclasses.is_dataclass(annotation):
         if isinstance(given_value, Mapping):
             return _resolve_dataclass_fields(
-                annotation, given_value, prefix=prefix, origins=origins
+                annotation,
+                given_value,
+                prefix=prefix,
+                origins=origins,
+                defaults=defaults,
             )
         return given_value
 
@@ -231,14 +236,18 @@ def _resolve_field_value(
     ):
         item_type = next((arg for arg in args if dataclasses.is_dataclass(arg)), Any)
         return type(given_value)(
-            _resolve_field_value(item_type, item, prefix=prefix, origins=origins)
+            _resolve_field_value(
+                item_type, item, prefix=prefix, origins=origins, defaults=defaults
+            )
             for item in given_value
         )
 
     if origin is dict and isinstance(given_value, Mapping):
         value_type = args[1] if len(args) > 1 else Any
         return {
-            key: _resolve_field_value(value_type, item, prefix=prefix, origins=origins)
+            key: _resolve_field_value(
+                value_type, item, prefix=prefix, origins=origins, defaults=defaults
+            )
             for key, item in given_value.items()
         }
 
@@ -251,6 +260,7 @@ def _resolve_dataclass_fields(
     *,
     prefix: ConfigFieldPathLike,
     origins: ProvenanceMap,
+    defaults: dict[ConfigFieldPath, Any],
 ) -> dict[str, Any]:
     """Fill absent fields from defaults and record their origins."""
     hints = resolve_type_annotations(cls, include_extras=True)
@@ -261,29 +271,43 @@ def _resolve_dataclass_fields(
             continue
 
         hint = hints.get(spec.name, spec.type)
-        path = (*prefix, spec.name)
+        path = ConfigFieldPath((*prefix, spec.name))
 
         if spec.name in values:
             # Supplied fields keep the origin recorded by their source.
             resolved[spec.name] = _resolve_field_value(
-                hint, values[spec.name], prefix=path, origins=origins
+                hint,
+                values[spec.name],
+                prefix=path,
+                origins=origins,
+                defaults=defaults,
             )
             continue
 
         factory = spec.default_factory
         if spec.default is not dataclasses.MISSING:
-            filled = _resolve_field_value(hint, spec.default, prefix=path, origins=origins)
+            filled = _resolve_field_value(
+                hint, spec.default, prefix=path, origins=origins, defaults=defaults
+            )
             resolved[spec.name] = filled
-            origins.add_default_origin(path)
+            if path not in origins:
+                # A generated value is not also a class default.
+                defaults[path] = filled
+                origins.add_default_origin(path)
 
         elif dataclasses.is_dataclass(factory):
             # Dataclass factory: walk the spec, do not instantiate.
             resolved[spec.name] = _resolve_dataclass_fields(
-                cast("type[DataclassInstance]", factory), {}, prefix=path, origins=origins
+                cast("type[DataclassInstance]", factory),
+                {},
+                prefix=path,
+                origins=origins,
+                defaults=defaults,
             )
         elif factory in (list, dict, set, frozenset, tuple):
             # Empty builtin collections need no inspection.
             resolved[spec.name] = factory()
+            defaults[path] = resolved[spec.name]
             origins.add(path, Origin(kind="default"))
         elif factory is not dataclasses.MISSING:
             # Opaque factory: omit the field; it fires at construction.
@@ -296,14 +320,19 @@ def _resolve_dataclass_fields(
         if name in field_names:
             continue
         hint = hints[name]
-        path = (*prefix, name)
+        path = ConfigFieldPath((*prefix, name))
         if name in values:
-            resolved[name] = _resolve_field_value(hint, values[name], prefix=path, origins=origins)
+            resolved[name] = _resolve_field_value(
+                hint, values[name], prefix=path, origins=origins, defaults=defaults
+            )
             continue
         default = getattr(cls, name, dataclasses.MISSING)
         if default is dataclasses.MISSING:
             continue
-        resolved[name] = _resolve_field_value(hint, default, prefix=path, origins=origins)
+        resolved[name] = _resolve_field_value(
+            hint, default, prefix=path, origins=origins, defaults=defaults
+        )
+        defaults[path] = resolved[name]
         origins.add_default_origin(path)
 
     return resolved
@@ -314,17 +343,20 @@ def resolve_defaults_with_provenance(
     passed: Mapping[str, Any] | None = None,
     *,
     origins: ProvenanceMap | None = None,
-) -> tuple[dict[str, Any], ProvenanceMap]:
-    """Compute the resolved constructor arguments and their origins.
+) -> tuple[dict[ConfigFieldPath, Any], ProvenanceMap]:
+    """Compute the default values and their origins.
 
-    Defaults are filled leaf by leaf; supplied values are never coerced
-    or validated here, since dacite remains the constructor. Fields with
-    no value are omitted. The caller's provenance map is copied first.
+    Defaults are filled leaf by leaf; supplied values are not coerced
+    or validated here, since dacite remains the constructor. The
+    caller's provenance map is copied first.
     """
     recorded = ProvenanceMap(origins or {})
-    return (
-        _resolve_dataclass_fields(
-            config_cls, {} if passed is None else passed, prefix=(), origins=recorded
-        ),
-        recorded,
+    defaults: dict[ConfigFieldPath, Any] = {}
+    _resolve_dataclass_fields(
+        config_cls,
+        {} if passed is None else passed,
+        prefix=(),
+        origins=recorded,
+        defaults=defaults,
     )
+    return defaults, recorded
