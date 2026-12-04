@@ -133,7 +133,6 @@ class RunParser:
         *,
         help: str,  # noqa: A002
         visited: frozenset,
-        **kw,
     ) -> None:
         if arg_type is bool or is_bool_literal(arg_type):
             # Create a true/false flag -> the destination is identical
@@ -142,7 +141,6 @@ class RunParser:
                 action="store_true",
                 default=MISSING,
                 help=help + " (set the value to True)",
-                **kw,
             )
 
             self.arg_group_config.add_argument(
@@ -151,7 +149,6 @@ class RunParser:
                 action="store_false",
                 default=MISSING,
                 help=help + " (set the value to False)",
-                **kw,
             )
             return
 
@@ -164,7 +161,7 @@ class RunParser:
                 msg = f"Cannot build CLI options for non-class dataclass annotation: {arg_type!r}"
                 raise TypeError(msg)
             self.arg_group_config.add_argument(
-                f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH", **kw
+                f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH"
             )
             return self.add_arguments_to_parser(arg_type, prefix=arg_name, visited=visited)
 
@@ -192,7 +189,6 @@ class RunParser:
                 choices=choices,
                 default=MISSING,
                 help=help,
-                **kw,
             )
             return
 
@@ -201,15 +197,13 @@ class RunParser:
 
             if len(args) == 1:
                 # optional
-                return self._add_argument_to_parser(
-                    arg_name, args[0], help=help, visited=visited, **kw
-                )
+                return self._add_argument_to_parser(arg_name, args[0], help=help, visited=visited)
 
             elif all(get_origin(a) is Literal for a in args):
                 new_arg_type = Literal[tuple(chain(*(get_args(lit) for lit in args)))]  # ty: ignore[invalid-type-form]
 
                 return self._add_argument_to_parser(
-                    arg_name, new_arg_type, help=help, visited=visited, **kw
+                    arg_name, new_arg_type, help=help, visited=visited
                 )
 
             else:
@@ -223,7 +217,7 @@ class RunParser:
 
         elif arg_type in SUPPORTED_PRIMITIVES:
             self.arg_group_config.add_argument(
-                f"--{arg_name}", type=arg_type, default=MISSING, help=help, **kw
+                f"--{arg_name}", type=arg_type, default=MISSING, help=help
             )
             return
 
