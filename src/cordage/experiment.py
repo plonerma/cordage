@@ -573,7 +573,7 @@ class Series(Experiment[ConfigClass]):
                     additional_info={"trial_index": i},
                     provenance=ProvenanceMap(base_provenance),
                 )
-                trial.manifest.provenance.merge_source(
+                trial.manifest.provenance.apply_source(
                     config=trial.manifest.configuration,
                     update=trial_update,
                     origin=Origin(kind="series"),

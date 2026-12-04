@@ -11,24 +11,27 @@ import inspect
 import sys
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
+from os import PathLike
 from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
 from cordage.config_resolution import (
-    combine_comments,
-    load_configs,
-    merge_config,
+    ConfigSource,
+    MergedConfig,
+    load_config_sources,
+    merge_config_sources,
     record_generated_output_dir,
     resolve_defaults_with_provenance,
 )
+from cordage.exceptions import ConfigConflictError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
-from cordage.utils.provenance import ProvenanceMap
+from cordage.utils.provenance import Origin
 from cordage.utils.type_resolution import resolve_type_annotations
 
 if TYPE_CHECKING:
@@ -223,12 +226,23 @@ class RunContext:
         argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)
-        if config_paths is not None:
-            file_data, file_origins = load_configs(config_paths, settings=self.settings)
-        else:
-            file_data, file_origins = None, ProvenanceMap()
-        inputs = merge_config(argument_data, file_data, file_origins, settings=self.settings)
+        sources = (
+            load_config_sources(config_paths, settings=self.settings)
+            if config_paths is not None
+            else []
+        )
+        sources.append(
+            ConfigSource.from_data(argument_data, Origin(kind="cli"), settings=self.settings)
+        )
+        inputs = merge_config_sources(sources, settings=self.settings)
+        return self._build_experiment(
+            inputs, {"description": self.description, "parsed_arguments": args}
+        )
 
+    def _build_experiment(
+        self, inputs: MergedConfig, additional_info: dict[str, Any]
+    ) -> "Experiment":
+        """Build and return an experiment from merged inputs."""
         record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
 
         defaults, resolved_origins = resolve_defaults_with_provenance(
@@ -247,7 +261,7 @@ class RunContext:
             function=self.func_name,
             settings=self.settings,
             status=Status.PENDING,
-            additional_info={"description": self.description, "parsed_arguments": args},
+            additional_info=additional_info,
             provenance=resolved_origins,
             defaults=defaults,
             **series_kw,
@@ -256,24 +270,40 @@ class RunContext:
         series.manifest.provenance.check_overlaps(error=self.settings.overlap_error)
 
         if not self.settings.config_only:
-            series.manifest.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
+            series.manifest.comment = inputs.comment
 
         logger.debug("%d experiments found in configuration", len(series))
 
         return next(iter(series)) if series.is_singular else series
 
+    def _validate_programmatic_config(self, values: dict[str, Any]) -> None:
+        if self.settings.config_only:
+            return
+        reserved = self.settings.reserved_keys()
+        for key in values:
+            name = key.split(".", 1)[0] if isinstance(key, str) else key
+            if name in reserved:
+                msg = (
+                    f"Reserved key '{name}' cannot be passed programmatically; "
+                    "use the matching argument."
+                )
+                raise ConfigConflictError(msg)
+
     def from_configuration(
         self,
-        config: Any | None = None,
-        base_config: dict | None = None,
+        config: dict[str, Any] | None = None,
+        base_config: dict[str, Any] | None = None,
         series_spec: SeriesSpec | None = None,
         trial_indices: TrialIndices | None = None,
+        *,
+        output_dir: str | PathLike | None = None,
         comment: str | None = None,
     ) -> "Experiment":
         """Build an experiment from an already-parsed configuration.
 
-        Either pass `config` (a single-trial experiment) or
-        `base_config` and `series_spec` (a series).
+        Pass either `config` for a single trial, or `base_config` and
+        `series_spec` for a series. Supplied values get `api` origins;
+        defaults are resolved from the attached config class.
         """
         _usage = "Either pass `config` or `base_config` and `series_spec`"
 
@@ -281,34 +311,24 @@ class RunContext:
             if base_config is not None or series_spec is not None or trial_indices is not None:
                 msg = "Pass either `config` or `base_config` and `series_spec`, not both."
                 raise ValueError(msg)
-
-            trial: Trial = Trial(
-                function=self.func_name,
-                config=config,
-                settings=self.settings,
-                additional_info={"description": self.description},
-            )
-
-            if comment is not None:
-                trial.manifest.comment = comment
-
-            return trial
-
+            values = config
         else:
             if base_config is None or series_spec is None:
                 raise ValueError(_usage)
+            values = base_config
 
-            series: Series = Series(
-                function=self.func_name,
-                base_config=base_config,
-                settings=self.settings,
-                series_spec=series_spec,
-                trial_indices=trial_indices,
-                additional_info={"description": self.description},
-            )
-            if comment is not None:
-                series.manifest.comment = comment
-            return series
+        if not isinstance(values, dict):
+            msg = f"Configuration must be a dict, got {type(values).__name__}."
+            raise TypeError(msg)
+        self._validate_programmatic_config(values)
+
+        source = ConfigSource.from_data(values, Origin(kind="api"), settings=self.settings)
+        source.output_dir = output_dir
+        source.comment = comment
+        source.series_spec = series_spec
+        source.trial_indices = trial_indices
+        inputs = merge_config_sources([source], settings=self.settings)
+        return self._build_experiment(inputs, {"description": self.description})
 
     def execute(self, experiment: "Experiment") -> None:
         """Execute a given experiment.

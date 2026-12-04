@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import pytest
@@ -214,3 +214,36 @@ def test_invalid_cli_value_keeps_argparse_message(settings):
 
     with pytest.raises(cordage.exceptions.InvalidValueError, match="invalid int value"):
         cordage.run(func, ["--a", "not-an-int"], settings=settings)
+
+
+def test_config_only_does_not_add_cordage_options(settings):
+    config_only = replace(settings, config_only=True)
+
+    def func(config: SimpleConfig):
+        pass
+
+    context = RunContext(func, settings=config_only)
+    options = set(context.argument_parser._option_string_actions)
+
+    assert "--trial-index" not in options
+    assert "--cordage-comment" not in options
+    assert "--output_dir" not in options
+
+
+def test_config_only_exposes_declared_output_dir(settings):
+    @dataclass
+    class ConfigWithOutputDir:
+        a: int = 1
+        output_dir: str = "default"
+
+    config_only = replace(settings, config_only=True)
+
+    def func(config: ConfigWithOutputDir):
+        pass
+
+    context = RunContext(func, settings=config_only, config_cls=ConfigWithOutputDir)
+    options = set(context.argument_parser._option_string_actions)
+
+    assert "--output_dir" in options
+    experiment = context.parse_args(["--output_dir", "custom"])
+    assert experiment.manifest.configuration["output_dir"] == "custom"

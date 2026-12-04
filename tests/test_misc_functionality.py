@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from pathlib import Path
 from time import sleep
 
 import pytest
@@ -48,28 +50,76 @@ def test_trial_id_collision(settings):
     assert trial.output_dir == base / "experiment_1011"
 
 
-@pytest.mark.xfail(reason="wip")
 @pytest.mark.timeout(1)
 def test_from_configuration(settings):
+    seen = []
+
     def func(config: SimpleConfig):
-        pass
+        seen.append(config.a)
 
     context = RunContext(func, settings=settings)
 
-    trial = context.from_configuration(config=SimpleConfig())
+    trial = context.from_configuration(config={"a": 7})
 
     assert isinstance(trial, Trial)
-    with trial:
-        pass
+    context.execute(trial)
+    assert seen == [7]
     assert trial.status == cordage.Status.COMPLETE
+    assert trial.manifest.provenance[("a",)].winner.kind == "api"
+    assert trial.manifest.provenance[("b",)].winner.kind == "default"
+    assert trial.manifest.derive_config() == {"a": 7, "b": "test"}
+    assert cordage.load(trial.output_dir).provenance == trial.manifest.provenance
 
     series = context.from_configuration(base_config={}, series_spec={"a": [1, 2, 3]})
 
     assert isinstance(series, Series)
     assert len(series) == 3
-    with series:
-        pass
+    context.execute(series)
+    assert seen == [7, 1, 2, 3]
     assert series.status == cordage.Status.COMPLETE
+    assert series.trials[0].manifest.provenance[("a",)].winner.kind == "series"
+    assert series.trials[0].manifest.provenance[("b",)].winner.kind == "default"
+
+
+def test_from_configuration_rejects_invalid_config(settings):
+    def func(config: SimpleConfig):
+        pass
+
+    context = RunContext(func, settings=settings)
+
+    with pytest.raises(TypeError, match="must be a dict"):
+        context.from_configuration(config=SimpleConfig())  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(cordage.exceptions.ConfigConflictError, match="Reserved key"):
+        context.from_configuration(config={"output_dir": "somewhere"})
+
+
+def test_from_configuration_explicit_output_dir(settings, tmp_path):
+    def func(config: SimpleConfig):
+        pass
+
+    context = RunContext(func, settings=settings)
+    manual = tmp_path / "manual"
+    trial = context.from_configuration(config={}, output_dir=manual)
+
+    assert trial.manifest.provenance[("output_dir",)].winner.kind == "api"
+    context.execute(trial)
+    assert trial.output_dir == manual
+
+
+def test_from_configuration_records_generated_output_dir(settings):
+    @dataclass
+    class ConfigWithOutputDir:
+        a: int = 1
+        output_dir: Path = Path("default")
+
+    def func(config: ConfigWithOutputDir):
+        pass
+
+    context = RunContext(func, settings=settings)
+    trial = context.from_configuration(config={})
+
+    assert trial.manifest.provenance[("output_dir",)].winner.kind == "generated"
 
 
 @pytest.mark.timeout(1)

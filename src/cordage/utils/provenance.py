@@ -9,7 +9,7 @@ from cordage.exceptions import ConfigConflictError
 from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
 
-OriginKind = Literal["default", "file", "cli", "series", "generated", "default-unknown"]
+OriginKind = Literal["default", "file", "cli", "api", "series", "generated", "default-unknown"]
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
             shown = f"{shown}; and {hidden} more" if shown else f"{len(overlaps)} fields"
         return shown
 
-    def merge_source(
+    def apply_source(
         self,
         *,
         config: dict[str, Any],
@@ -144,7 +144,7 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
             if isinstance(v, Mapping):
                 if not isinstance(config.get(k), dict):
                     config[k] = {}
-                self.merge_source(
+                self.apply_source(
                     config=config[k],
                     update=v,
                     origin=origin,
