@@ -6,7 +6,6 @@ and one option per field of the (possibly nested) experiment
 configuration dataclass.
 """
 
-import argparse
 import dataclasses
 from argparse import ArgumentParser
 from collections.abc import Mapping
@@ -14,10 +13,11 @@ from enum import Enum
 from itertools import chain
 from pathlib import Path
 from types import UnionType
-from typing import TYPE_CHECKING, Any, Literal, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Union, get_args, get_origin
 
 from docstring_parser import parse as parse_docstring
 
+from cordage.exceptions import InvalidValueError
 from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
 from cordage.utils.log import logger
@@ -50,6 +50,13 @@ def is_bool_literal(arg_type: Any) -> bool:
     return True in choices and False in choices and all(isinstance(c, bool) for c in choices)
 
 
+class CordageArgumentParser(ArgumentParser):
+    """Parser that raises Cordage errors for invalid values."""
+
+    def error(self, message: str) -> NoReturn:
+        raise InvalidValueError(message)
+
+
 class RunParser:
     """Construct the argument parser for a cordage run.
 
@@ -72,7 +79,7 @@ class RunParser:
 
     def build(self, config_cls: type["DataclassInstance"]) -> ArgumentParser:
         """Build the parser for the given dataclass."""
-        parser = argparse.ArgumentParser(
+        parser = CordageArgumentParser(
             description=self.description,
             usage=self.usage_str,
             allow_abbrev=False,
