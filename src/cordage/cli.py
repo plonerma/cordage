@@ -152,9 +152,6 @@ class RunParser:
             )
             return
 
-        if get_origin(arg_type) is tuple:
-            arg_type = get_origin(arg_type)
-
         # If the field is also a dataclass, recurse (nested config)
         if dataclasses.is_dataclass(arg_type):
             if not isinstance(arg_type, type):
