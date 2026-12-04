@@ -113,11 +113,14 @@ def test_nest_items_scalar_blocking_dotted_key_raises():
 
 def test_nested_value_retrieval(settings):
     def func(config: NestedConfig):
-        assert get_nested_field(config, "alpha.a") == 42
+        with pytest.warns(DeprecationWarning, match="get_nested_field"):
+            assert get_nested_field(config, "alpha.a") == 42
 
-        set_nested_field(config, "alpha.a", 123)
+        with pytest.warns(DeprecationWarning, match="set_nested_field"):
+            set_nested_field(config, "alpha.a", 123)
 
-        assert get_nested_field(config, "alpha.a") == 123
+        with pytest.warns(DeprecationWarning, match="get_nested_field"):
+            assert get_nested_field(config, "alpha.a") == 123
 
     cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], settings=settings)
 

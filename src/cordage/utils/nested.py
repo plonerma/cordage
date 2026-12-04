@@ -1,8 +1,8 @@
 """Helpers for working with nested dictionaries."""
 
 import dataclasses
+import warnings
 from collections.abc import Generator, Iterable, Mapping
-from copy import deepcopy
 from typing import (
     Any,
     Literal,
@@ -100,7 +100,7 @@ def _set_nested(
         if isinstance(existing, dict):
             msg = f"Cannot set '{path}' to a scalar: a mapping already exists there."
             raise ConfigConflictError(msg)
-        node[leaf] = deepcopy(value)
+        node[leaf] = value
 
 
 def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[str, Any]:
@@ -109,6 +109,9 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
     Dots are path separators at every level, including inside
     mapping values. A path may be set only once per source;
     duplicates and shape conflicts raise ConfigConflictError.
+
+    Leaf values are kept by reference; callers must copy them when
+    the result needs to be isolated from the input.
     """
     nested_dict: dict[Any, Any] = {}
     seen: dict[tuple[Any, ...], tuple[str, ...]] = {}
@@ -120,6 +123,15 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
 
 
 def get_nested_field(dataclass_instance: Any, field_name: str) -> Any:
+    """Return a nested attribute.
+
+    Deprecated: access nested attributes directly instead.
+    """
+    warnings.warn(
+        "get_nested_field() is deprecated; access nested attributes directly.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     if not dataclasses.is_dataclass(dataclass_instance):
         msg = f"Expected a dataclass instance, got {dataclass_instance!r}"
         raise TypeError(msg)
@@ -133,6 +145,15 @@ def get_nested_field(dataclass_instance: Any, field_name: str) -> Any:
 
 
 def set_nested_field(dataclass_instance: Any, field_name: str, value: Any) -> None:
+    """Set a nested attribute.
+
+    Deprecated: assign nested attributes directly instead.
+    """
+    warnings.warn(
+        "set_nested_field() is deprecated; assign nested attributes directly.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     *first_keys, last_key = field_name.split(".")
 
     obj = dataclass_instance

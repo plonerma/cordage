@@ -117,6 +117,22 @@ def test_normalize_series_spec_nests_dotted_keys():
     assert series_spec.normalize_series_spec(None) is None
 
 
+def test_normalized_series_spec_owns_its_leaves():
+    source = [{"a": [1]}]
+    normalized = series_spec.normalize_series_spec(source)
+    assert isinstance(normalized, list)
+    normalized[0]["a"].append(2)
+    assert source == [{"a": [1]}]
+
+
+def test_trial_updates_own_their_leaves():
+    spec = {"a": [[1], [2]]}
+    updates = list(series_spec.iter_trial_updates(spec))
+    updates[0]["a"].append(3)
+    assert spec == {"a": [[1], [2]]}
+    assert updates[1] == {"a": [2]}
+
+
 def test_effective_indices_all():
     assert series_spec.effective_indices(None, 3) == [1, 2, 3]
     assert series_spec.effective_indices([], 3) == [1, 2, 3]
