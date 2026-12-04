@@ -98,11 +98,19 @@ class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
 
         self[path] = ProvenanceEntry(origins)
 
-    def add_default_origin(self, path: ConfigFieldPathLike) -> None:
-        """Set a default origin unless a related path is set."""
+    def add_default_origin(self, path: ConfigFieldPathLike, *, unknown: bool = False) -> bool:
+        """Set a default origin unless a related path is set.
+
+        Return whether it was recorded.
+        """
         candidate = ConfigFieldPath(path)
-        if not any(self.paths_overlap(key, candidate) for key in self):
-            self.add(candidate, Origin(kind="default"))
+        # Existing parent covers subtree -> no child default used.
+        # Existing child specifies nested value -> no parent default.
+        if any(self.paths_overlap(key, candidate) for key in self):
+            return False
+        kind: OriginKind = "default-unknown" if unknown else "default"
+        self.add(candidate, Origin(kind=kind))
+        return True
 
     def overlaps_summary(self, *, limit: int = 10) -> str:
         """Summarize overlapping fields, showing at most ``limit``."""
