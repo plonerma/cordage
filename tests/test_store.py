@@ -32,6 +32,61 @@ def test_manifest_roundtrip(tmp_path):
     assert loaded.manifest_version == 2
 
 
+def test_unserializable_config_leaves_are_dropped(tmp_path, caplog):
+    class SomeObject:
+        pass
+
+    out = tmp_path / "run"
+    manifest = Manifest(
+        function="train",
+        settings=Settings(base_output_dir=tmp_path),
+        configuration={  # ty: ignore[invalid-argument-type]
+            "keep": 1,
+            "none": None,
+            "drop": SomeObject(),
+            "not_finite": float("inf"),
+            3: "non-string-key",
+        },
+        output_dir=out,
+    )
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        save_manifest(manifest)
+
+    raw = json.loads(manifest_path(out).read_text())
+    assert raw["configuration"] == {"keep": 1, "none": None}
+    assert "configuration.drop" in caplog.text
+    assert "configuration.not_finite" in caplog.text
+    assert "non-serializable" in caplog.text.lower()
+
+
+def test_member_manifests_are_not_copied(tmp_path):
+    class NoCopy:
+        def __deepcopy__(self, memo):
+            msg = "must not be deep-copied"
+            raise TypeError(msg)
+
+    out = tmp_path / "run"
+    member = Manifest(
+        function="train",
+        settings=Settings(base_output_dir=tmp_path),
+        configuration={},
+        result=NoCopy(),
+    )
+    manifest = Manifest(
+        function="train",
+        settings=Settings(base_output_dir=tmp_path),
+        configuration={},
+        output_dir=out,
+        member_manifests=[member],
+    )
+
+    save_manifest(manifest)
+
+    raw = json.loads(manifest_path(out).read_text())
+    assert "member_manifests" not in raw
+
+
 def test_load_manifest_accepts_directory(tmp_path):
     out = tmp_path / "run"
     manifest = Manifest(

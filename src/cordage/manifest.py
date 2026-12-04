@@ -12,7 +12,7 @@ import json
 import logging
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta
 from os import PathLike
@@ -50,9 +50,6 @@ def manifest_path(output_dir: PathLike) -> Path:
 
 
 def save_manifest(manifest: "Manifest") -> None:
-    def invalid_obj_default(obj: object) -> None:
-        logger.warning("Cannot serialize %s", str(obj))
-
     if manifest.output_dir is None:
         msg = "Cannot save a manifest whose output_dir is not set."
         raise CordageError(msg)
@@ -61,15 +58,15 @@ def save_manifest(manifest: "Manifest") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     data = manifest.to_dict()
-    result = sanitize_for_json(data.get("result"), "result")
-    if result is DROPPED:
-        # the result itself is not serializable at all: drop the key
-        data.pop("result", None)
-    else:
-        data["result"] = result
+    for key, value in list(data.items()):
+        cleaned = sanitize_for_json(value, key)
+        if cleaned is DROPPED:
+            data.pop(key)
+        else:
+            data[key] = cleaned
 
     with atomic_write(path) as fp:
-        json.dump(data, fp, indent=4, default=invalid_obj_default)
+        json.dump(data, fp, indent=4)
 
 
 def load_manifest(path: str | PathLike) -> "Manifest":
@@ -239,11 +236,13 @@ class Manifest(AnnotationsMixin):
         return members
 
     def to_dict(self) -> dict:
-        data = to_dict(self)
-        # annotations live in annotations.json, not in cordage.json
-        data.pop("annotations", None)
-        # series members are loaded on demand, not persisted
-        data.pop("member_manifests", None)
+        # Annotations and members are not persisted. A field-wise build
+        # avoids deep-copying the result on every save.
+        data = {
+            f.name: to_dict(getattr(self, f.name))
+            for f in fields(self)
+            if f.name not in ("annotations", "member_manifests")
+        }
         # dotted keys are JSON-safe; sorted for stable order
         defaults = {
             str(path): value
