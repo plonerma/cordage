@@ -6,6 +6,7 @@ import pytest
 from config_classes import LongConfig, SimpleConfig
 
 import cordage
+from cordage.cli import is_bool_literal
 from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
@@ -14,6 +15,11 @@ log = logging.getLogger(__name__)
 @dataclass
 class BoolLiteralConfig:
     flag: Literal[True, False] = True
+
+
+@dataclass
+class IntLiteralConfig:
+    n: Literal[0, 1] = 0
 
 
 @dataclass
@@ -137,6 +143,48 @@ def test_bool_literal_uses_toggle_flags(settings, args, expected):
         assert config.flag is expected
 
     cordage.run(func, args, config_cls=BoolLiteralConfig, config_only=True, settings=settings)
+
+
+@pytest.mark.parametrize(
+    "arg_type",
+    [
+        Literal[True, False],
+        Literal[False, True],
+        Literal[True, False, True],
+    ],
+    ids=["true-first", "false-first", "duplicate"],
+)
+def test_bool_literal_check_accepts_both_boolean_values(arg_type):
+    assert is_bool_literal(arg_type)
+
+
+@pytest.mark.parametrize(
+    "arg_type",
+    [
+        Literal[0, 1],
+        Literal[1, 0],
+        Literal[True],
+        Literal[True, 1],
+        bool,
+    ],
+    ids=["int-0-1", "int-1-0", "only-true", "mixed", "plain-bool"],
+)
+def test_bool_literal_check_rejects_other_annotations(arg_type):
+    assert not is_bool_literal(arg_type)
+
+
+def test_int_literal_keeps_value_option(settings):
+    def func(config: IntLiteralConfig):
+        assert config.n == 1
+
+    context = RunContext(func, settings=settings, config_cls=IntLiteralConfig)
+    options = set(context.argument_parser._option_string_actions)
+    assert "--n" in options
+    assert "--not-n" not in options
+
+    cordage.run(
+        func, ["--n", "1"], config_cls=IntLiteralConfig, config_only=True, settings=settings
+    )
 
 
 @pytest.mark.parametrize(

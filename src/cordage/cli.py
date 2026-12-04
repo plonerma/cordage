@@ -37,6 +37,19 @@ MISSING = MissingType()
 SUPPORTED_PRIMITIVES = (int, bool, str, float, Path)
 
 
+def is_bool_literal(arg_type: Any) -> bool:
+    """Whether `arg_type` is a Literal with both boolean values.
+
+    `in` compares by equality, so `Literal[0, 1]` contains both.
+    `isinstance` is what separates real booleans from integers.
+    """
+    if get_origin(arg_type) is not Literal:
+        return False
+
+    choices = get_args(arg_type)
+    return True in choices and False in choices and all(isinstance(c, bool) for c in choices)
+
+
 class RunParser:
     """Construct the argument parser for a cordage run.
 
@@ -115,6 +128,26 @@ class RunParser:
         visited: frozenset,
         **kw,
     ) -> None:
+        if arg_type is bool or is_bool_literal(arg_type):
+            # Create a true/false flag -> the destination is identical
+            self.arg_group_config.add_argument(
+                f"--{arg_name}",
+                action="store_true",
+                default=MISSING,
+                help=help + " (set the value to True)",
+                **kw,
+            )
+
+            self.arg_group_config.add_argument(
+                f"--not-{arg_name}",
+                dest=arg_name,
+                action="store_false",
+                default=MISSING,
+                help=help + " (set the value to False)",
+                **kw,
+            )
+            return
+
         if get_origin(arg_type) is tuple:
             arg_type = get_origin(arg_type)
 
@@ -180,27 +213,6 @@ class RunParser:
                 )
 
                 return
-
-        # Boolean field
-        elif arg_type is bool:
-            # Create a true/false flag -> the destination is identical
-            self.arg_group_config.add_argument(
-                f"--{arg_name}",
-                action="store_true",
-                default=MISSING,
-                help=help + " (set the value to True)",
-                **kw,
-            )
-
-            self.arg_group_config.add_argument(
-                f"--not-{arg_name}",
-                dest=arg_name,
-                action="store_false",
-                default=MISSING,
-                help=help + " (set the value to False)",
-                **kw,
-            )
-            return
 
         elif arg_type in SUPPORTED_PRIMITIVES:
             self.arg_group_config.add_argument(
