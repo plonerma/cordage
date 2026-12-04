@@ -23,7 +23,6 @@ from cordage.config_resolution import (
     record_generated_output_dir,
     resolve_defaults_with_provenance,
 )
-from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
@@ -220,15 +219,7 @@ class RunContext:
             args = list(args)
 
         # construct parser
-        try:
-            argument_data: dict = vars(self.argument_parser.parse_args(args))
-        except SystemExit as e:
-            if e.code == 0:
-                raise e
-            else:
-                msg = "Passed value is invalid"
-                raise InvalidValueError(msg) from e
-
+        argument_data: dict = vars(self.argument_parser.parse_args(args))
         argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)

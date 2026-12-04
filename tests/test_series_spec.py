@@ -55,6 +55,12 @@ def test_iter_trial_updates_yields_num_trials_updates():
         assert all(isinstance(u, dict) for u in updates)
 
 
+def test_iter_trial_updates_empty_specs():
+    assert list(series_spec.iter_trial_updates({})) == [{}]
+    assert list(series_spec.iter_trial_updates({"a": []})) == []
+    assert list(series_spec.iter_trial_updates([])) == []
+
+
 def test_changing_fields_matches_flattened_keys():
     for spec in ALL_SPECS:
         expected = {k for k, _ in flattened_items(spec, sep=".")}

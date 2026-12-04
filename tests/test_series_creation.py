@@ -1,3 +1,4 @@
+import json
 import math
 from dataclasses import replace
 
@@ -189,3 +190,24 @@ def test_trial_output_dirs_stable_across_iterations(settings, resources_path):
     # iterating again must not reassign the output directories
     dirs_second = [trial.output_dir for trial in series]
     assert dirs_first == dirs_second
+
+
+@pytest.mark.parametrize(
+    ("spec", "expected_calls"),
+    [({}, 1), ([], 0), ({"a": []}, 0)],
+    ids=["empty-dict", "empty-list", "empty-value-list"],
+)
+def test_empty_series_specs(settings, tmp_path, spec, expected_calls):
+    calls = []
+
+    def func(config: SimpleConfig, trial_store=calls):
+        trial_store.append(config.a)
+
+    config_file = tmp_path / "series.json"
+    config_file.write_text(json.dumps({"a": 1, "__series__": spec}))
+
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
+
+    assert isinstance(series, Series)
+    assert len(calls) == expected_calls
+    assert len(series.trials) == expected_calls

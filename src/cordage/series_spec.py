@@ -74,13 +74,18 @@ def _only_list_nodes(d: Mapping) -> bool:
 
 
 def iter_trial_updates(spec: SeriesSpec) -> Iterator[dict]:
-    """Yield the per-trial configuration updates for a spec."""
+    """Yield the per-trial configuration updates for a spec.
+
+    An empty dict yields one update; an empty value list yields none.
+    """
     if spec is None:
         yield {}
     elif isinstance(spec, list):
         yield from spec
     else:
-        keys, values = zip(*flattened_items(spec, sep="."), strict=False)
+        flattened = list(flattened_items(spec, sep="."))
+        keys = [key for key, _ in flattened]
+        values = [value for _, value in flattened]
         for update_values in product(*values):
             # Copy values so trials never share mutable leaves.
             yield nest_items(zip(keys, deepcopy(update_values), strict=False))

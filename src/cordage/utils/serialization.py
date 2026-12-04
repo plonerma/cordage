@@ -25,6 +25,8 @@ serialization_map: dict[type[Any], Callable[..., Any]] = {
     Path: str,
     datetime: datetime.isoformat,
     timedelta: lambda v: v.total_seconds(),
+    # dacite casts enums by value, so store the value.
+    Enum: lambda value: value.value,
 }
 
 deserialization_map: dict[type[Any], Callable[..., Any]] = {

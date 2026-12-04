@@ -1,7 +1,9 @@
 import json
 import re
+import threading
 from pathlib import Path
 
+import pytest
 from config_classes import SimpleConfig as Config
 
 import cordage
@@ -96,3 +98,19 @@ def test_result_dropped_leaf_by_leaf(settings, capsys):
     err = capsys.readouterr().err
     assert "result.drop" in err
     assert "result.keep[2].drop" in err
+
+
+@pytest.mark.xfail(reason="known bug")
+def test_non_deepcopyable_result_is_dropped(settings, caplog):
+    """Drop results that cannot be deep-copied."""
+
+    def func(config: Config):  # noqa: ARG001
+        return threading.Lock()
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        trial = cordage.run(func, args=[], settings=settings)
+
+    assert trial.status == cordage.Status.COMPLETE
+    raw = json.loads((trial.output_dir / "cordage.json").read_text())
+    assert "result" not in raw
+    assert "non-serializable" in caplog.text.lower()

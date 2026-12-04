@@ -18,6 +18,8 @@ This enables you to set the configurations specified in a config `dataclass` to 
 By specifying the `__series__` key in a passed config file, the experiment can be repeated multiple times with varying configuration.
 `__series__` can either contain a list of changes to apply to the base configuration or a (nested dictionary) with multiple lists (in this case each combination of values is executed once).
 
+An empty dict (`"__series__": {}`) varies no fields and executes one trial with the base configuration. An empty list (`[]`), or a dict with an empty value list (for example `{"a": []}`), executes zero trials.
+
 
 ### Examples
 
