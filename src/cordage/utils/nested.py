@@ -1,7 +1,5 @@
 """Helpers for working with nested dictionaries."""
 
-import dataclasses
-import warnings
 from collections.abc import Generator, Iterable, Mapping
 from typing import (
     Any,
@@ -120,44 +118,3 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
         _set_nested(nested_dict, key, value, seen=seen)
 
     return nested_dict
-
-
-def get_nested_field(dataclass_instance: Any, field_name: str) -> Any:
-    """Return a nested attribute.
-
-    Deprecated: access nested attributes directly instead.
-    """
-    warnings.warn(
-        "get_nested_field() is deprecated; access nested attributes directly.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    if not dataclasses.is_dataclass(dataclass_instance):
-        msg = f"Expected a dataclass instance, got {dataclass_instance!r}"
-        raise TypeError(msg)
-
-    value = dataclass_instance
-
-    for k in field_name.split("."):
-        value = getattr(value, k)
-
-    return value
-
-
-def set_nested_field(dataclass_instance: Any, field_name: str, value: Any) -> None:
-    """Set a nested attribute.
-
-    Deprecated: assign nested attributes directly instead.
-    """
-    warnings.warn(
-        "set_nested_field() is deprecated; assign nested attributes directly.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    *first_keys, last_key = field_name.split(".")
-
-    obj = dataclass_instance
-    for k in first_keys:
-        obj = getattr(obj, k)
-
-    setattr(obj, last_key, value)
