@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -258,6 +259,21 @@ def test_field_type_parsing(settings, config_cls, field, valid_args, expected, *
             config_only=True,
             settings=settings,
         )
+
+
+def test_enum_config_value_round_trips_through_dacite_value(settings):
+    """Store the value dacite reads, not the enum name."""
+
+    def func(config: EnumConfig):
+        pass
+
+    trial = cordage.run(func, ["--method", "B"], settings=settings)
+    raw = json.loads((trial.output_dir / "cordage.json").read_text())
+
+    assert raw["configuration"]["method"] == 2
+
+    loaded = cordage.load(trial.output_dir)
+    assert loaded.typed_config(EnumConfig).method is Method.B
 
 
 def test_union(settings, capfd):

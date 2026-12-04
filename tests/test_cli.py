@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from typing import Literal
 
 import pytest
 from config_classes import LongConfig, SimpleConfig
@@ -8,6 +9,27 @@ import cordage
 from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
+
+
+@dataclass
+class BoolLiteralConfig:
+    flag: Literal[True, False] = True
+
+
+@dataclass
+class RecursiveConfig:
+    name: str = "x"
+    child: "RecursiveConfig | None" = None
+
+
+@dataclass
+class RecursiveA:
+    b: "RecursiveB | None" = None
+
+
+@dataclass
+class RecursiveB:
+    a: "RecursiveA | None" = None
 
 
 def test_manual_output_dir_without_config_field(settings, tmp_path):
@@ -103,3 +125,44 @@ def test_unresolvable_annotation_is_excluded_from_cli(settings):
     help_text = context.argument_parser.format_help()
     assert "--a" in help_text
     assert "--broken" not in help_text
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [([], True), (["--flag"], True), (["--not-flag"], False)],
+    ids=["default", "flag", "not-flag"],
+)
+def test_bool_literal_uses_toggle_flags(settings, args, expected):
+    def func(config: BoolLiteralConfig):
+        assert config.flag is expected
+
+    cordage.run(func, args, config_cls=BoolLiteralConfig, config_only=True, settings=settings)
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "first_option", "nested_prefix"),
+    [
+        (RecursiveConfig, "--name", "--child."),
+        (RecursiveA, "--b", "--b.a"),
+    ],
+    ids=["self", "mutual"],
+)
+def test_recursive_config_not_expanded(settings, config_cls, first_option, nested_prefix, caplog):
+    def func(config):
+        pass
+
+    with caplog.at_level("WARNING", logger="cordage"):
+        context = RunContext(func, settings=settings, config_cls=config_cls)
+
+    assert "Recursive config" in caplog.text
+    options = set(context.argument_parser._option_string_actions)
+    assert first_option in options
+    assert not any(option.startswith(nested_prefix) for option in options)
+
+
+def test_invalid_cli_value_keeps_argparse_message(settings):
+    def func(config: SimpleConfig):
+        pass
+
+    with pytest.raises(cordage.exceptions.InvalidValueError, match="invalid int value"):
+        cordage.run(func, ["--a", "not-an-int"], settings=settings)

@@ -1,10 +1,12 @@
+import json
 import logging
 
 import pytest
-from config_classes import AlphaConfig
+from config_classes import AlphaConfig, SimpleConfig
 from config_classes import NestedConfig as Config
 
 import cordage
+from cordage import Series
 from cordage.runner import RunContext
 
 log = logging.getLogger(__name__)
@@ -135,3 +137,21 @@ def test_aborted_trial(settings):
         trial = context.parse_args(["--a", "1"])
         context.execute(trial)
     assert trial.status == "aborted"
+
+
+def test_trial_annotations_are_independent(settings, tmp_path):
+    config_file = tmp_path / "series.json"
+    config_file.write_text(json.dumps({"__series__": [{"a": 1}, {"a": 2}]}))
+
+    def func(config: SimpleConfig, cordage_trial):
+        pass
+
+    series = cordage.run(func, args=[str(config_file)], settings=settings)
+    assert isinstance(series, Series)
+
+    first, second = series.trials
+    assert first.annotations is not second.annotations
+
+    first.manifest.add_tag("only-first")
+    assert first.manifest.tags == ["only-first"]
+    assert second.manifest.tags == []

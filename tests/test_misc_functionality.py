@@ -58,12 +58,17 @@ def test_from_configuration(settings):
     trial = context.from_configuration(config=SimpleConfig())
 
     assert isinstance(trial, Trial)
+    with trial:
+        pass
+    assert trial.status == cordage.Status.COMPLETE
 
     series = context.from_configuration(base_config={}, series_spec={"a": [1, 2, 3]})
 
     assert isinstance(series, Series)
-
     assert len(series) == 3
+    with series:
+        pass
+    assert series.status == cordage.Status.COMPLETE
 
 
 @pytest.mark.timeout(1)

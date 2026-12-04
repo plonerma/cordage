@@ -125,3 +125,31 @@ def test_zero_padding(settings, zero_pad, resources_path):
         ],
         settings=replace(settings, zero_pad_trial_output_dir=zero_pad),
     )
+
+
+@pytest.mark.parametrize(
+    "output_dir_format",
+    [
+        "{function}_{collision_suffix}",
+        "{start_time:%Y}/{function}{collision_suffix}",
+    ],
+)
+def test_documented_output_dir_format_keys_work(settings, output_dir_format):
+    custom = replace(settings, output_dir_format=output_dir_format)
+
+    def func(config: ConfigWithoutOutputDir):
+        pass
+
+    trial = cordage.run(func, args=["--a", "1", "--b", "test"], settings=custom)
+    expected = output_dir_format.format(
+        function="func",
+        start_time=trial.manifest.start_time,
+        collision_suffix="",
+    )
+
+    assert trial.output_dir.relative_to(custom.base_output_dir) == Path(expected)
+
+
+def test_unknown_output_dir_format_key_is_rejected(settings):
+    with pytest.raises(cordage.exceptions.InvalidValueError):
+        replace(settings, output_dir_format="{status}/run{collision_suffix}")
