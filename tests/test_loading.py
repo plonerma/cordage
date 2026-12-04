@@ -53,6 +53,8 @@ def test_defaults_and_provenance_round_trip(settings):
     assert loaded.defaults == trial.manifest.defaults
     assert loaded.provenance == trial.manifest.provenance
     assert loaded.config() == trial.manifest.config()
+    assert loaded.resolved_complete is True
+    assert loaded.skipped_fields() == []
 
     data = json.loads((trial.output_dir / "cordage.json").read_text())
     assert list(data["defaults"]) == sorted(data["defaults"])
@@ -87,6 +89,26 @@ def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):
 
     loaded.config(include_defaults=True)
     assert any("default factory" in warning for warning in warnings)
+
+
+def test_skipped_fields_and_resolved_complete_after_load(settings):
+    @dataclass
+    class Inner:
+        x: int = 1
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=lambda: Inner(x=9))
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.resolved_complete is False
+    assert loaded.skipped_fields() == [("inner",)]
 
 
 def test_rerun_reproduces_values_after_default_change(settings, tmp_path):

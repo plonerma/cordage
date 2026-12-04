@@ -178,18 +178,30 @@ class Manifest(AnnotationsMixin):
         """Whether the record has one of the given statuses."""
         return len(status) == 0 or self.status in status
 
+    @property
+    def resolved_complete(self) -> bool:
+        """Whether the record holds every value used by the run."""
+        return not self.skipped_fields()
+
+    def skipped_fields(self) -> list[ConfigFieldPath]:
+        """Paths whose defaults could not be recorded for a rerun."""
+        return [
+            path
+            for path, entry in self.provenance.items()
+            if entry.winner.kind == "default-unknown"
+        ]
+
     def config(self, *, include_defaults: bool = True) -> dict[str, Any]:
         """Return a view of the config values used by the run."""
         data = deepcopy(self.configuration)
         if include_defaults:
             _merge_defaults(data, nest_items(self.defaults.items()))
-            for path, entry in self.provenance.items():
-                if entry.winner.kind == "default-unknown":
-                    logger.warning(
-                        "Field '%s' is left to its default factory; "
-                        "its default may change in the future.",
-                        path,
-                    )
+            for path in self.skipped_fields():
+                logger.warning(
+                    "Field '%s' is left to its default factory; "
+                    "its default may change in the future.",
+                    path,
+                )
         return data
 
     def derive_config(self, *, include_defaults: bool = True) -> dict[str, Any]:
