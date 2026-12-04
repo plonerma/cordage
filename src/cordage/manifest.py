@@ -157,13 +157,6 @@ class Manifest(AnnotationsMixin):
 
         return self.end_time - self.start_time
 
-    @property
-    def manifest_path(self) -> Path:
-        if self.output_dir is None:
-            msg = "The manifest has not been assigned an output directory yet."
-            raise CordageError(msg)
-        return manifest_path(self.output_dir)
-
     def replace(self, **changes) -> "Manifest":
         return dataclass_replace(self, **changes)
 
@@ -293,11 +286,6 @@ class Manifest(AnnotationsMixin):
             for path, entry in provenance_data.items()
         )
         return manifest
-
-    # --- persistence --------------------------------------------------
-
-    def save_manifest(self) -> None:
-        save_manifest(self)
 
     def save(self) -> None:
         """Persist both halves of the record (manifest first)."""

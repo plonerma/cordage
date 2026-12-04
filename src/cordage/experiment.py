@@ -17,7 +17,7 @@ from typing import (
 )
 
 from cordage.exceptions import CordageError, ManifestLoadError
-from cordage.manifest import Manifest, load_manifest, manifest_path
+from cordage.manifest import Manifest, load_manifest
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -112,20 +112,6 @@ class Experiment(Generic[ConfigClass]):
     def set_output_dir(self, path: Path) -> None:
         self.manifest.output_dir = path
 
-    @property
-    def manifest_path(self) -> Path:
-        return manifest_path(self.output_dir)
-
-    def save_manifest(self) -> None:
-        self.manifest.save_manifest()
-
-    def save_annotations(self) -> None:
-        self.manifest.save_annotations()
-
-    def save(self) -> None:
-        """Persist both halves of the record (manifest first)."""
-        self.manifest.save()
-
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
             return f"{self.__class__.__name__} ({self.output_dir}, status: {self.status})"
@@ -170,7 +156,7 @@ class Experiment(Generic[ConfigClass]):
             self.manifest.provenance.check_overlaps(
                 error=self.settings.overlap_error, warn=self.warn_overlaps
             )
-            self.save()
+            self.manifest.save()
         except BaseException:
             self._teardown_logging()
             raise
@@ -183,7 +169,7 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.end_time = datetime.now(timezone.utc).astimezone()
         self.manifest.status = status
         try:
-            self.save()
+            self.manifest.save()
         finally:
             self._teardown_logging()
 
@@ -562,8 +548,6 @@ class Series(Experiment[ConfigClass]):
         return effective_indices(entries, len(self))
 
     def get_all_trials(self, *, include_skipped: bool = False) -> Iterator[Trial[ConfigClass]]:
-        assert self.trials is not None
-
         if not self.is_singular:
             for i in self.get_effective_indices(include_skipped=include_skipped):
                 yield self.trials[i - 1]

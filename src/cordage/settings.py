@@ -88,8 +88,6 @@ class Settings:
     param_name_trial_object: str = "cordage_trial"
 
     def __post_init__(self) -> None:
-        super().__init__()
-
         self.validate_format_strings()
 
     def reserved_keys(self) -> tuple[str, ...]:
