@@ -43,7 +43,7 @@ def load_annotations(path: PathLike) -> dict[str, Any]:
     try:
         with path.open("r", encoding="utf-8") as fp:
             data = json.load(fp)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         logger.warning("Could not parse annotations file %s; using empty annotations.", path)
         return {}
 

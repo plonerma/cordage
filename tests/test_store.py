@@ -60,7 +60,6 @@ def test_load_annotations_invalid_json(tmp_path, caplog):
     assert "annotations" in caplog.text.lower()
 
 
-@pytest.mark.xfail(reason="known bug")
 def test_load_annotations_non_utf8(tmp_path, caplog):
     path = tmp_path / "annotations.json"
     path.write_bytes(b"\xff\xfe{")
