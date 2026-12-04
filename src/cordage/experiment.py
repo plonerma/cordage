@@ -32,7 +32,6 @@ from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
-from cordage.utils.serialization import from_dict
 
 try:
     import colorlog
@@ -339,29 +338,6 @@ class Experiment(Generic[ConfigClass]):
             logger.warning("%s '%s' failed.", self.__class__.__name__, str(self.output_dir))
             self.end(status=Status.FAILED)
             return False
-
-    def load_data(self) -> "Experiment":
-        """Synchronize to existing output directory."""
-        if self.manifest.output_dir is None:
-            msg = f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
-            raise RuntimeError(msg)
-
-        if self.manifest.output_dir.exists():
-            manifest = load_manifest(self.manifest.output_dir)
-
-            if not isinstance(self.manifest.configuration, dict):
-                manifest.configuration = from_dict(
-                    type(self.manifest.configuration), manifest.configuration
-                )
-
-            self.manifest = manifest
-        else:
-            logger.warning(
-                "Experiment directory (%s) not found. Cannot load the data.",
-                str(self.manifest.output_dir),
-            )
-
-        return self
 
 
 class Trial(Experiment[ConfigClass]):
