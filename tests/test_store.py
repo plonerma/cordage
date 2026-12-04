@@ -23,13 +23,13 @@ def test_manifest_roundtrip(tmp_path):
     save_manifest(manifest)
 
     raw = json.loads(manifest_path(out).read_text())
-    assert raw["manifest_version"] == 1
+    assert raw["manifest_version"] == 2
 
     loaded = load_manifest(manifest_path(out))
     assert loaded.function == "train"
     assert loaded.configuration == {"a": 1}
     assert loaded.output_dir == out
-    assert loaded.manifest_version == 1
+    assert loaded.manifest_version == 2
 
 
 def test_load_manifest_accepts_directory(tmp_path):
@@ -144,7 +144,7 @@ def test_load_manifest_missing_version_rejected(tmp_path):
 
 
 def test_load_manifest_unsupported_version_rejected(tmp_path):
-    path = _write_manifest(tmp_path, lambda d: d.update({"manifest_version": 2}))
+    path = _write_manifest(tmp_path, lambda d: d.update({"manifest_version": 3}))
 
     with pytest.raises(DecodingError):
         load_manifest(path)

@@ -26,7 +26,7 @@ from cordage.type_defs import ConfigFieldPath, Status
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.nested import nest_items
-from cordage.utils.provenance import ProvenanceMap
+from cordage.utils.provenance import Origin, ProvenanceEntry, ProvenanceMap
 from cordage.utils.serialization import (
     DROPPED,
     from_dict,
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 ConfigT = TypeVar("ConfigT", bound="DataclassInstance")
 
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 
 logger = logging.getLogger("cordage")
 
@@ -89,6 +89,25 @@ def load_manifest(path: str | PathLike) -> "Manifest":
     manifest.annotations = load_annotations(path.parent / "annotations.json")
 
     return manifest
+
+
+def _origin_to_dict(origin: Origin) -> dict[str, Any]:
+    """Serialize one origin, converting paths inside lists."""
+    return {
+        "kind": origin.kind,
+        "source": str(origin.source) if origin.source is not None else None,
+        "sha256": origin.sha256,
+    }
+
+
+def _origin_from_dict(data: Mapping[str, Any]) -> Origin:
+    """Rebuild an origin from its serialized form."""
+    source = data.get("source")
+    return Origin(
+        kind=data["kind"],
+        source=Path(source) if source is not None else None,
+        sha256=data.get("sha256"),
+    )
 
 
 def _merge_defaults(target: dict[str, Any], defaults: Mapping[str, Any]) -> None:
@@ -203,12 +222,18 @@ class Manifest(AnnotationsMixin):
         data = to_dict(self)
         # annotations live in annotations.json, not in cordage.json
         data.pop("annotations", None)
-        # provenance is held in memory until it is persisted
-        data.pop("provenance", None)
         # series members are loaded on demand, not persisted
         data.pop("member_manifests", None)
-        # default values are held in memory until the writer stores them
-        data.pop("defaults", None)
+        # dotted keys are JSON-safe; sorted for stable order
+        defaults = {
+            str(path): value
+            for path, value in sorted(self.defaults.items(), key=lambda item: str(item[0]))
+        }
+        data["defaults"] = to_dict(defaults)
+        data["provenance"] = {
+            str(path): {"origins": [_origin_to_dict(origin) for origin in entry.origins]}
+            for path, entry in sorted(self.provenance.items(), key=lambda item: str(item[0]))
+        }
         return data
 
     @classmethod
@@ -216,9 +241,7 @@ class Manifest(AnnotationsMixin):
         data = dict(data)
         # ignore annotations smuggled into the manifest file
         data.pop("annotations", None)
-        data.pop("provenance", None)
         data.pop("member_manifests", None)
-        data.pop("defaults", None)
 
         version = data.get("manifest_version")
         if version is None:
@@ -236,7 +259,21 @@ class Manifest(AnnotationsMixin):
                 f"(this cordage supports {MANIFEST_VERSION})."
             )
             raise DecodingError(msg)
-        return from_dict(cls, data)
+
+        defaults_data = data.pop("defaults", {})
+        provenance_data = data.pop("provenance", {})
+        manifest = from_dict(cls, data)
+        manifest.defaults = {
+            ConfigFieldPath(tuple(path.split("."))): value for path, value in defaults_data.items()
+        }
+        manifest.provenance = ProvenanceMap(
+            (
+                ConfigFieldPath(tuple(path.split("."))),
+                ProvenanceEntry(tuple(_origin_from_dict(origin) for origin in entry["origins"])),
+            )
+            for path, entry in provenance_data.items()
+        )
+        return manifest
 
     # --- persistence --------------------------------------------------
 

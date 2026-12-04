@@ -1,3 +1,5 @@
+import json
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import pytest
@@ -28,6 +30,63 @@ def test_manifest_loading_config_class_casting(settings):
     assert isinstance(typed, SimpleConfig)
     assert typed.a == 1
     assert typed.b == "2"
+
+
+def test_defaults_and_provenance_round_trip(settings):
+    @dataclass
+    class Inner:
+        a: int = 1
+        b: str = "inner"
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=Inner)
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.manifest_version == 2
+    assert loaded.defaults == trial.manifest.defaults
+    assert loaded.provenance == trial.manifest.provenance
+    assert loaded.config() == trial.manifest.config()
+
+    data = json.loads((trial.output_dir / "cordage.json").read_text())
+    assert list(data["defaults"]) == sorted(data["defaults"])
+    assert list(data["provenance"]) == sorted(data["provenance"])
+    assert all(isinstance(key, str) for key in data["defaults"])
+
+
+def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):
+    @dataclass
+    class Inner:
+        x: int = 1
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=lambda: Inner(x=9))
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+    warnings: list[str] = []
+
+    def record(message, *args):
+        warnings.append(message % args if args else message)
+
+    monkeypatch.setattr(logger, "warning", record)
+
+    loaded.config(include_defaults=False)
+    assert not any("default factory" in warning for warning in warnings)
+
+    loaded.config(include_defaults=True)
+    assert any("default factory" in warning for warning in warnings)
 
 
 def test_trial_series_loading(settings, resources_path, capsys):

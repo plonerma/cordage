@@ -495,16 +495,20 @@ def test_overlap_warning_is_written_to_run_log(settings, tmp_path):
     assert "winner" in log_text
 
 
-def test_provenance_is_not_written_to_manifest(settings, tmp_path):
+def test_provenance_is_written_to_manifest(settings, tmp_path):
     path = write_config(tmp_path, "config.json", {"a": 1})
 
     def func(config: SimpleConfig):
         pass
 
     experiment = cordage.run(func, args=[str(path)], settings=settings)
-    manifest = json.loads((experiment.output_dir / "cordage.json").read_text())
+    data = json.loads((experiment.output_dir / "cordage.json").read_text())
 
-    assert "provenance" not in manifest
+    file_origin = data["provenance"]["a"]["origins"][0]
+    assert file_origin["kind"] == "file"
+    assert Path(file_origin["source"]) == path
+    assert data["provenance"]["b"]["origins"][0]["kind"] == "default"
+    assert data["defaults"]["b"] == "test"
 
 
 def test_series_origin_wins_over_cli(settings, tmp_path):
