@@ -168,10 +168,14 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.additional_info["process_id"] = getpid()
         self._create_output_dir()
         self._setup_logging()
-        self.manifest.provenance.check_overlaps(
-            error=self.settings.overlap_error, warn=self.warn_overlaps
-        )
-        self.save()
+        try:
+            self.manifest.provenance.check_overlaps(
+                error=self.settings.overlap_error, warn=self.warn_overlaps
+            )
+            self.save()
+        except BaseException:
+            self._teardown_logging()
+            raise
 
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
