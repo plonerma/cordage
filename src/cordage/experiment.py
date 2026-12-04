@@ -264,7 +264,8 @@ class Experiment(Generic[ConfigClass]):
         matching handlers are attached to the root logger as well, so
         user logs land in the console (top-level runs only, and only if
         the root logger has no handlers of its own) and in the
-        experiment's log file.
+        experiment's log file. A single file handler is shared by both
+        loggers: each record only reaches one of them.
 
         All handlers are tracked on the experiment and removed again in
         ``_teardown_logging``.
@@ -290,8 +291,10 @@ class Experiment(Generic[ConfigClass]):
         if self.settings.logging_to_stream and is_toplevel:
             attach(cordage_logger, _make_stream_handler())
 
+        file_handler: logging.Handler | None = None
         if self.settings.logging_to_file:
-            attach(cordage_logger, _make_file_handler(self.log_path))
+            file_handler = _make_file_handler(self.log_path)
+            attach(cordage_logger, file_handler)
 
         # the user's (root) logger: file always, stream only if root is
         # unconfigured
@@ -299,8 +302,8 @@ class Experiment(Generic[ConfigClass]):
             root = logging.getLogger()
             root_had_handlers = bool(root.handlers)
 
-            if self.settings.logging_to_file:
-                attach(root, _make_file_handler(self.log_path))
+            if file_handler is not None:
+                attach(root, file_handler)
 
             if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
                 attach(root, _make_stream_handler())
@@ -309,8 +312,9 @@ class Experiment(Generic[ConfigClass]):
 
     def _teardown_logging(self) -> None:
         for log, handler in self.log_handlers:
-            handler.close()
             log.removeHandler(handler)
+        for handler in {handler for _, handler in self.log_handlers}:
+            handler.close()
         self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":

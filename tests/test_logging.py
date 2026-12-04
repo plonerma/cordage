@@ -106,7 +106,7 @@ def test_user_logs_written_to_experiment_log(settings):
     exp = cordage.run(func, args=[], settings=settings)
 
     log_text = (exp.output_dir / "cordage.log").read_text()
-    assert "user_log_line" in log_text
+    assert log_text.count("user_log_line") == 1
 
 
 def test_cordage_logs_written_to_experiment_log(settings):
@@ -116,7 +116,7 @@ def test_cordage_logs_written_to_experiment_log(settings):
     exp = cordage.run(func, args=[], settings=settings)
 
     log_text = (exp.output_dir / "cordage.log").read_text()
-    assert "started" in log_text
+    assert log_text.count("started") == 1
 
 
 def test_capture_user_logs_disabled(settings):
@@ -131,6 +131,71 @@ def test_capture_user_logs_disabled(settings):
     assert "user_log_line" not in log_text
     # cordage's own logs are still written
     assert "started" in log_text
+
+
+def _log_file_handlers(logger, path):
+    return [
+        handler
+        for handler in logger.handlers
+        if isinstance(handler, logging.FileHandler) and Path(handler.baseFilename) == path
+    ]
+
+
+def test_log_file_opened_once(settings, monkeypatch):
+    """One run opens its log file once, not once per logger."""
+    opened = []
+    original_file_handler = logging.FileHandler
+
+    def tracking_file_handler(path, *args, **kwargs):
+        handler = original_file_handler(path, *args, **kwargs)
+        opened.append(Path(handler.baseFilename))
+        return handler
+
+    monkeypatch.setattr(logging, "FileHandler", tracking_file_handler)
+
+    def func(config: Config):
+        pass
+
+    exp = cordage.run(func, args=[], settings=settings)
+
+    assert opened == [exp.log_path]
+
+
+def test_file_handler_shared_by_cordage_and_root_loggers(settings):
+    def func(config: Config):
+        pass
+
+    exp = RunContext(func, settings=settings).parse_args([])
+    exp.start()
+    try:
+        cordage_logger = logging.getLogger("cordage")
+        root = logging.getLogger()
+        cordage_file_handlers = _log_file_handlers(cordage_logger, exp.log_path)
+        root_file_handlers = _log_file_handlers(root, exp.log_path)
+
+        assert len(cordage_file_handlers) == 1
+        assert root_file_handlers == cordage_file_handlers
+        assert Path(cordage_file_handlers[0].baseFilename) == exp.log_path
+    finally:
+        exp._teardown_logging()
+
+
+def test_capture_user_logs_disabled_keeps_file_handler_on_cordage(settings):
+    settings = dataclasses.replace(settings, capture_user_logs=False)
+
+    def func(config: Config):
+        pass
+
+    exp = RunContext(func, settings=settings).parse_args([])
+    exp.start()
+    try:
+        cordage_file_handlers = _log_file_handlers(logging.getLogger("cordage"), exp.log_path)
+        root_file_handlers = _log_file_handlers(logging.getLogger(), exp.log_path)
+
+        assert len(cordage_file_handlers) == 1
+        assert root_file_handlers == []
+    finally:
+        exp._teardown_logging()
 
 
 def _handler_snapshot():
