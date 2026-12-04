@@ -1,11 +1,10 @@
-"""Merge configuration-file data with parsed CLI arguments.
+"""Build run inputs from configuration sources.
 
-``load_config`` is the only filesystem step; ``merge_config`` is pure
-and works on plain dictionaries.
+``load_config`` is the only filesystem step; the builders work on plain
+dictionaries.
 """
 
-from collections.abc import Mapping, Sequence
-from copy import deepcopy
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import Path
@@ -25,16 +24,48 @@ if TYPE_CHECKING:
 
 
 @dataclass
-class RunInputs:
-    """The merged inputs used to construct a run."""
+class MergedConfig:
+    """Merged config values, reserved fields, and their provenance."""
 
     base_config: dict[str, Any]
     series_spec: SeriesSpec
     trial_indices: TrialIndices | None
     output_dir: Path | None
-    cli_comment: str | None
-    file_comment: str | None
+    comment: str
     origins: ProvenanceMap = field(default_factory=ProvenanceMap)
+
+
+@dataclass
+class ConfigSource:
+    """One normalized source of configuration values."""
+
+    config: dict[str, Any]
+    origin: Origin
+    comment: str | None = None
+    output_dir: str | PathLike | None = None
+    series_spec: SeriesSpec | None = None
+    trial_indices: TrialIndices | None = None
+
+    @classmethod
+    def from_data(
+        cls,
+        data: Mapping[str, Any] | None,
+        origin: Origin,
+        *,
+        settings: Settings,
+    ) -> "ConfigSource":
+        """Normalize raw data and extract reserved fields."""
+        config = nest_items(dict(data or {}).items())
+        if settings.config_only:
+            return cls(config=config, origin=origin)
+        return cls(
+            config=config,
+            origin=origin,
+            comment=config.pop(settings._experiment_comment_key, None),
+            output_dir=config.pop(settings.param_name_output_dir, None),
+            series_spec=config.pop(settings._series_spec_key, None),
+            trial_indices=config.pop(settings._trial_indices_key, None),
+        )
 
 
 def load_config(path: PathLike) -> dict[str, Any]:
@@ -75,95 +106,53 @@ def validate_config_files(
             seen[name] = path
 
 
-def load_configs(
-    paths: Sequence[PathLike], *, settings: Settings
-) -> tuple[dict[str, Any], ProvenanceMap]:
-    """Load config files and merge them left to right.
-
-    Nested dictionaries are deep-merged; lists and other values from a
-    later file replace earlier ones. Also returns the origin recorded
-    for each config field the files supply.
-    """
-    files: list[tuple[PathLike, dict[str, Any]]] = [(path, load_config(path)) for path in paths]
+def load_config_sources(paths: Sequence[PathLike], *, settings: Settings) -> list[ConfigSource]:
+    """Read config files as ordered sources."""
+    files = [(path, load_config(path)) for path in paths]
     validate_config_files(files, settings=settings)
+    return [
+        ConfigSource.from_data(data, Origin(kind="file", source=Path(path)), settings=settings)
+        for path, data in files
+    ]
 
-    ignored_keys = settings.provenance_ignored_keys()
+
+def merge_config_sources(sources: Sequence[ConfigSource], *, settings: Settings) -> MergedConfig:
+    """Join ordered sources into the inputs for one run."""
+    ignored_keys = (
+        settings.reserved_keys() if settings.config_only else settings.provenance_ignored_keys()
+    )
     origins = ProvenanceMap()
-    merged: dict[str, Any] = {}
-    for path, data in files:
-        origins.merge_source(
-            config=merged,
-            update=nest_items(data.items()),
-            origin=Origin(kind="file", source=Path(path)),
+    base_config: dict[str, Any] = {}
+    comments: list[str] = []
+    output_dir: Path | None = None
+    series_spec: SeriesSpec = None
+    trial_indices: TrialIndices | None = None
+
+    for source in sources:
+        origins.apply_source(
+            config=base_config,
+            update=source.config,
+            origin=source.origin,
             ignore=ignored_keys,
         )
-    return merged, origins
+        if settings.config_only:
+            continue
+        if source.comment:
+            comments.append(source.comment)
+        if source.output_dir is not None:
+            output_dir = Path(source.output_dir)
+            origins.add((settings.param_name_output_dir,), source.origin)
+        if source.series_spec is not None:
+            series_spec = source.series_spec
+        if source.trial_indices is not None:
+            trial_indices = source.trial_indices
 
-
-def merge_config(
-    cli_data: dict[str, Any],
-    file_data: dict[str, Any] | None,
-    file_origins: ProvenanceMap | None = None,
-    *,
-    settings: Settings,
-) -> RunInputs:
-    """Overlay parsed CLI arguments on configuration-file data.
-
-    CLI values win over file values; nested dictionaries are
-    deep-merged. Cordage's reserved keys are extracted into the
-    returned ``RunInputs`` rather than remaining in ``base_config``.
-    Neither input is modified.
-    """
-    cli_data = dict(cli_data)
-    ignored_keys = settings.provenance_ignored_keys()
-    origins = ProvenanceMap(file_origins or {})
-    output_dir_key = settings.param_name_output_dir
-
-    cli_comment: str | None = None
-    cli_output_dir: Path | None = None
-    if not settings.config_only:
-        cli_comment = cli_data.pop(settings._experiment_comment_key, None)
-        cli_output_dir = cli_data.pop(output_dir_key, None)
-
-    cli_data = nest_items(cli_data.items())
-
-    series_spec: SeriesSpec = None
-    file_comment: str | None = None
-    file_output_dir: Path | None = None
-    if file_data is not None:
-        file_data = nest_items(deepcopy(file_data).items())
-        series_spec = file_data.pop(settings._series_spec_key, None)
-        if not settings.config_only:
-            file_output_dir = file_data.pop(output_dir_key, None)
-        base_config = file_data
-        if not settings.config_only:
-            file_comment = base_config.pop(settings._experiment_comment_key, None)
-    else:
-        base_config = cli_data
-
-    origins.merge_source(
-        config=base_config,
-        update=cli_data,
-        origin=Origin(kind="cli"),
-        ignore=ignored_keys,
-    )
-
-    trial_indices = base_config.pop(settings._trial_indices_key, None)
-    chosen_output_dir = cli_output_dir if cli_output_dir is not None else file_output_dir
-    output_dir = Path(chosen_output_dir) if chosen_output_dir is not None else None
-
-    if cli_output_dir is not None:
-        origins.add((output_dir_key,), Origin(kind="cli"))
-
-    origins.check_overlaps(error=settings.overlap_error)
-
-    return RunInputs(
+    return MergedConfig(
         base_config=base_config,
         series_spec=series_spec,
         trial_indices=trial_indices,
         output_dir=output_dir,
-        cli_comment=cli_comment,
-        file_comment=file_comment,
+        comment=join_comments(comments),
         origins=origins,
     )
 
@@ -181,8 +170,6 @@ def record_generated_output_dir(
         origins.add((key,), Origin(kind="generated"))
 
 
-def combine_comments(file_comment: str | None, cli_comment: str | None) -> str:
-    """Combine a comment from the config file with one from the CLI."""
-    if cli_comment is not None and file_comment is not None:
-        return file_comment + "\n\n" + cli_comment
-    return file_comment or cli_comment or ""
+def join_comments(comments: Iterable[str | None]) -> str:
+    """Join non-empty comments in source order."""
+    return "\n\n".join(comment for comment in comments if comment)

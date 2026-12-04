@@ -94,16 +94,16 @@ class RunParser:
             default=MISSING,
         )
 
-        parser.add_argument(
-            "--trial-index",
-            type=match_trial_range,
-            help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
-            default=MISSING,
-            dest=self.settings._trial_indices_key,
-            metavar="[N|N-M,...]",
-        )
-
         if not self.settings.config_only:
+            parser.add_argument(
+                "--trial-index",
+                type=match_trial_range,
+                help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
+                default=MISSING,
+                dest=self.settings._trial_indices_key,
+                metavar="[N|N-M,...]",
+            )
+
             parser.add_argument(
                 "--cordage-comment",
                 type=str,
@@ -291,7 +291,11 @@ class RunParser:
             if not field.init:
                 continue
 
-            if prefix is None and field.name == self.settings.param_name_output_dir:
+            if (
+                prefix is None
+                and field.name == self.settings.param_name_output_dir
+                and not self.settings.config_only
+            ):
                 continue
 
             # Set prefixed argument name
