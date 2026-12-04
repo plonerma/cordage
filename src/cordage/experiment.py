@@ -29,7 +29,7 @@ from cordage.series_spec import (
     validate_series_spec,
     validate_trial_indices,
 )
-from cordage.settings import Settings
+from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
@@ -219,9 +219,13 @@ class Experiment(Generic[ConfigClass]):
 
         for i in count(1):
             suffix = "" if i == 1 else f"_{i}"
-            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
-                **self.manifest.__dict__,
-                collision_suffix=suffix,
+            path = self.settings.base_output_dir / format_output_dir(
+                self.settings.output_dir_format,
+                {
+                    "function": self.manifest.function,
+                    "start_time": self.manifest.start_time,
+                    "collision_suffix": suffix,
+                },
             )
 
             if path in tried_paths:
@@ -260,7 +264,8 @@ class Experiment(Generic[ConfigClass]):
         matching handlers are attached to the root logger as well, so
         user logs land in the console (top-level runs only, and only if
         the root logger has no handlers of its own) and in the
-        experiment's log file.
+        experiment's log file. A single file handler is shared by both
+        loggers: each record only reaches one of them.
 
         All handlers are tracked on the experiment and removed again in
         ``_teardown_logging``.
@@ -286,8 +291,10 @@ class Experiment(Generic[ConfigClass]):
         if self.settings.logging_to_stream and is_toplevel:
             attach(cordage_logger, _make_stream_handler())
 
+        file_handler: logging.Handler | None = None
         if self.settings.logging_to_file:
-            attach(cordage_logger, _make_file_handler(self.log_path))
+            file_handler = _make_file_handler(self.log_path)
+            attach(cordage_logger, file_handler)
 
         # the user's (root) logger: file always, stream only if root is
         # unconfigured
@@ -295,8 +302,8 @@ class Experiment(Generic[ConfigClass]):
             root = logging.getLogger()
             root_had_handlers = bool(root.handlers)
 
-            if self.settings.logging_to_file:
-                attach(root, _make_file_handler(self.log_path))
+            if file_handler is not None:
+                attach(root, file_handler)
 
             if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
                 attach(root, _make_stream_handler())
@@ -305,8 +312,9 @@ class Experiment(Generic[ConfigClass]):
 
     def _teardown_logging(self) -> None:
         for log, handler in self.log_handlers:
-            handler.close()
             log.removeHandler(handler)
+        for handler in {handler for _, handler in self.log_handlers}:
+            handler.close()
         self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":
@@ -526,6 +534,7 @@ class Series(Experiment[ConfigClass]):
             "output_dir": None,
             "configuration": {},
             "additional_info": {},
+            "annotations": {},
             "status": Status.UNKNOWN,
             "parent_dir": None,
             "provenance": ProvenanceMap(self.manifest.provenance),

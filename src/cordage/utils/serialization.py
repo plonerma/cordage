@@ -91,16 +91,18 @@ def apply_nested_type_mapping(data: Mapping, type_mapping: Mapping[type, Callabl
     return result
 
 
-def to_dict(data: ConfigClass | Mapping) -> dict:
-    """Represent the fields and values of configuration as a dict."""
+def to_dict(data: ConfigClass | Mapping | Any) -> Any:
+    """Represent a dataclass, mapping or scalar as JSON data."""
     mapping: Mapping
 
     if dataclasses.is_dataclass(data):
         data = cast(ConfigClass, data)
 
         mapping = dataclasses.asdict(data)
-    else:
+    elif isinstance(data, Mapping):
         mapping = cast(Mapping, data)
+    else:
+        return apply_nested_type_mapping({"value": data}, serialization_map)["value"]
 
     return apply_nested_type_mapping(mapping, serialization_map)
 

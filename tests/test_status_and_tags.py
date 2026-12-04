@@ -139,20 +139,36 @@ def test_aborted_trial(settings):
     assert trial.status == "aborted"
 
 
-@pytest.mark.xfail(reason="known bug")
 def test_trial_annotations_are_independent(settings, tmp_path):
     config_file = tmp_path / "series.json"
-    config_file.write_text(json.dumps({"__series__": [{"a": 1}, {"a": 2}]}))
+    config_file.write_text(
+        json.dumps(
+            {
+                "__series__": [{"a": 1}, {"a": 2}],
+                "__cordage-comment__": "series comment",
+            }
+        )
+    )
 
     def func(config: SimpleConfig, cordage_trial):
         pass
 
     series = cordage.run(func, args=[str(config_file)], settings=settings)
     assert isinstance(series, Series)
+    assert series.manifest.comment == "series comment"
+    assert json.loads((series.output_dir / "annotations.json").read_text()) == {
+        "comment": "series comment"
+    }
 
     first, second = series.trials
+    assert first.annotations == {}
+    assert second.annotations == {}
+    assert json.loads((second.output_dir / "annotations.json").read_text()) == {}
+
     assert first.annotations is not second.annotations
+    assert first.annotations is not series.annotations
 
     first.manifest.add_tag("only-first")
     assert first.manifest.tags == ["only-first"]
     assert second.manifest.tags == []
+    assert "only-first" not in series.manifest.tags

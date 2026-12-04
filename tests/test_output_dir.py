@@ -150,7 +150,6 @@ def test_documented_output_dir_format_keys_work(settings, output_dir_format):
     assert trial.output_dir.relative_to(custom.base_output_dir) == Path(expected)
 
 
-@pytest.mark.xfail(reason="known bug")
 def test_unknown_output_dir_format_key_is_rejected(settings):
     with pytest.raises(cordage.exceptions.InvalidValueError):
         replace(settings, output_dir_format="{status}/run{collision_suffix}")
