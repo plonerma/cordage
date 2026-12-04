@@ -25,7 +25,6 @@ from cordage.series_spec import (
     iter_trial_updates,
     normalize_series_spec,
     num_trials,
-    validate_series_config,
     validate_series_spec,
     validate_trial_indices,
 )
@@ -432,7 +431,6 @@ class Series(Experiment[ConfigClass]):
                 **kw,
             )
 
-        validate_series_config(self.manifest.configuration)
         validate_series_spec(self.series_spec)
         self.make_all_trials()
 
@@ -451,15 +449,6 @@ class Series(Experiment[ConfigClass]):
     @property
     def series_spec(self) -> SeriesSpec:
         return self.manifest.configuration["series_spec"]
-
-    @property
-    def series_skip(self) -> int:
-        skip: int | None = self.manifest.configuration.get("series_skip", None)
-
-        if skip is None:
-            return 0
-        else:
-            return skip
 
     @property
     def is_singular(self) -> bool:
@@ -486,11 +475,8 @@ class Series(Experiment[ConfigClass]):
             trial.manifest.output_dir = path / sub_dir
 
     def __enter__(self) -> "Series":
-        for i, trial in enumerate(self.trials, start=1):
-            if i <= self.series_skip:
-                trial.manifest.status = Status.SKIPPED
-            else:
-                trial.manifest.status = Status.PENDING
+        for trial in self.trials:
+            trial.manifest.status = Status.PENDING
 
         if not self.is_singular:
             super().__enter__()
