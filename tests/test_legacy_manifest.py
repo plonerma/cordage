@@ -52,6 +52,8 @@ class TestLegacyManifestShape:
             "result",
             "parent_dir",
             "additional_info",
+            "defaults",
+            "provenance",
         }
 
     def test_representative_values(self, settings):
@@ -61,7 +63,7 @@ class TestLegacyManifestShape:
         _, manifest = _run(settings, func)
 
         assert manifest["function"] == "func"
-        assert manifest["manifest_version"] == 1
+        assert manifest["manifest_version"] == 2
         assert manifest["status"] == "complete"
         assert manifest["configuration"] == {}
         assert Path(manifest["output_dir"]).is_dir()
@@ -103,8 +105,8 @@ class TestSettingsBlock:
             "_series_spec_key",
             "_trial_indices_key",
             "_experiment_comment_key",
-            "_output_dir_key",
             "strict_mode",
+            "overlap_error",
             "config_only",
             "logging_use",
             "logging_to_stream",

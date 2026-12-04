@@ -6,6 +6,7 @@ or None (a single trial).
 """
 
 from collections.abc import Iterable, Iterator, Mapping
+from copy import deepcopy
 from itertools import chain, product
 from typing import Any, Literal, overload
 
@@ -25,7 +26,8 @@ def normalize_series_spec(series_spec: SeriesSpec) -> SeriesSpec:
     returned unchanged.
     """
     if isinstance(series_spec, list):
-        return [nest_items(flattened_items(update, sep=".")) for update in series_spec]
+        # Copy leaves: nest_items keeps values by reference.
+        return [nest_items(flattened_items(deepcopy(update), sep=".")) for update in series_spec]
     return series_spec
 
 
@@ -80,7 +82,8 @@ def iter_trial_updates(spec: SeriesSpec) -> Iterator[dict]:
     else:
         keys, values = zip(*flattened_items(spec, sep="."), strict=False)
         for update_values in product(*values):
-            yield nest_items(zip(keys, update_values, strict=False))
+            # Copy values so trials never share mutable leaves.
+            yield nest_items(zip(keys, deepcopy(update_values), strict=False))
 
 
 def num_trials(spec: SeriesSpec) -> int:

@@ -32,9 +32,8 @@ from cordage.series_spec import (
 from cordage.settings import Settings
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
-from cordage.utils.nested import nested_update
+from cordage.utils.provenance import Origin, ProvenanceMap
 from cordage.utils.serialization import from_dict
-from cordage.utils.type_resolution import config_output_dir_type
 
 try:
     import colorlog
@@ -67,6 +66,9 @@ def _make_file_handler(path: Path) -> logging.Handler:
 
 
 class Experiment(Generic[ConfigClass]):
+    # Non-singular trials leave warnings to their series.
+    warn_overlaps: bool = True
+
     def __init__(
         self,
         manifest: Manifest | None = None,
@@ -140,9 +142,6 @@ class Experiment(Generic[ConfigClass]):
     def status(self) -> Status:
         return self.manifest.status
 
-    def has_status(self, *status: Status) -> bool:
-        return len(status) == 0 or self.status in status
-
     @property
     def result(self) -> Any:
         return self.manifest.result
@@ -168,8 +167,11 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.status = Status.RUNNING
         self.manifest.additional_info["process_id"] = getpid()
         self._create_output_dir()
-        self.save()
         self._setup_logging()
+        self.manifest.provenance.check_overlaps(
+            error=self.settings.overlap_error, warn=self.warn_overlaps
+        )
+        self.save()
 
     def end(self, status: Status) -> None:
         """End the execution of an experiment.
@@ -367,48 +369,18 @@ class Trial(Experiment[ConfigClass]):
         else:
             super().__init__(configuration=config, config_cls=config_cls, **kw)
 
-        self._config: ConfigClass | None = None
-
-    @property
-    def config(self) -> ConfigClass:
-        if self._config is None:
-            if self.config_cls is None:
-                msg = (
-                    "`trial.config` is only available if the configuration was loaded with a "
-                    "configuration dataclass. You could use `trial.manifest.configuration` "
-                    "instead or pass `config_cls` to the trial initializer."
-                )
-                raise AttributeError(msg)
-
-            if self.manifest.output_dir is not None:
-                self.set_output_dir(self.manifest.output_dir)
-
-            # Create the config object
-            self._config = from_dict(
-                self.config_cls,
-                self.manifest.configuration,
-                strict=self.manifest.settings.strict_mode,
+    def start(self) -> None:
+        super().start()
+        for name, entry in self.manifest.provenance.items():
+            source = entry.source_overwritten_by_series
+            if source is None:
+                continue
+            log = logger.warning if source.kind == "cli" else logger.info
+            log(
+                "Field '%s' from %s is overwritten by the trial config.",
+                name,
+                source,
             )
-
-        return self._config
-
-    def set_output_dir(self, path: Path) -> None:
-        super().set_output_dir(path)
-
-        if self.config_cls is not None:
-            output_dir_type = config_output_dir_type(
-                self.config_cls, self.settings.param_name_output_dir
-            )
-
-            if output_dir_type is not None:
-                self.manifest.configuration["output_dir"] = path
-
-                if self._config is not None:
-                    setattr(
-                        self.config,
-                        self.settings.param_name_output_dir,
-                        output_dir_type(path),
-                    )
 
 
 class Series(Experiment[ConfigClass]):
@@ -550,6 +522,8 @@ class Series(Experiment[ConfigClass]):
             "additional_info": {},
             "status": Status.UNKNOWN,
             "parent_dir": None,
+            "provenance": ProvenanceMap(self.manifest.provenance),
+            "defaults": dict(self.manifest.defaults),
             **kw,
         }
 
@@ -561,13 +535,18 @@ class Series(Experiment[ConfigClass]):
                 raise TypeError(msg)
             trial_manifest.additional_info.update(additional_info)
 
-        return Trial(trial_manifest, config_cls=self.config_cls)
+        trial = Trial(trial_manifest, config_cls=self.config_cls)
+        trial.warn_overlaps = self.series_spec is None
+        return trial
 
     def make_all_trials(self) -> None:
+        base_provenance = ProvenanceMap(self.manifest.provenance)
         if self.series_spec is None:
             # single trial experiment
             logger.debug("Configuration yields a single experiment.")
-            single_trial = self.make_trial(configuration=self.base_config)
+            single_trial = self.make_trial(
+                configuration=self.base_config, provenance=ProvenanceMap(base_provenance)
+            )
             single_trial.annotations = self.annotations
 
             if self.manifest.output_dir is not None:
@@ -583,13 +562,15 @@ class Series(Experiment[ConfigClass]):
             self.trials = []
 
             for i, trial_update in enumerate(self.get_trial_updates(), start=1):
-                trial_configuration: dict[str, Any] = deepcopy(self.base_config)
-
-                nested_update(trial_configuration, trial_update)
-
                 trial = self.make_trial(
-                    configuration=trial_configuration,
+                    configuration=deepcopy(self.base_config),
                     additional_info={"trial_index": i},
+                    provenance=ProvenanceMap(base_provenance),
+                )
+                trial.manifest.provenance.merge_source(
+                    config=trial.manifest.configuration,
+                    update=trial_update,
+                    origin=Origin(kind="series"),
                 )
                 self.trials.append(trial)
 
@@ -618,16 +599,13 @@ class Series(Experiment[ConfigClass]):
 def load(
     path: str | PathLike,
     *,
-    config_cls: type[ConfigClass] | None = None,
     load_series_trials: bool = True,
-) -> Experiment:
-    """Load the experiment at `path`.
+) -> Manifest:
+    """Load the manifest at `path`.
 
     `path` may be an experiment directory or a manifest file inside it.
-    A directory whose manifest describes a series yields a `Series`
-    whose trials are loaded with their manifests; a singular experiment
-    yields a `Trial`. Pass `config_cls` to enable `.config` on the
-    loaded experiments.
+    For a series, members are loaded when `load_series_trials` is set;
+    access them with `Manifest.members()`.
 
     Raises `cordage.exceptions.ManifestLoadError` if the manifest is
     missing, unreadable, malformed, or inconsistent; the original error
@@ -635,25 +613,14 @@ def load(
     """
     try:
         manifest = load_manifest(path)
-
-        experiment: Experiment
-        if not manifest.is_series:
-            experiment = Trial(manifest, config_cls=config_cls)
-
-        else:
-            experiment = Series(manifest, config_cls=config_cls)
-            if load_series_trials:
-                for trial in experiment:
-                    assert trial.manifest.output_dir is not None
-                    if trial.manifest.output_dir.exists():
-                        trial.load_data()
-
-        experiment.manifest.load_annotations()
+        manifest.load_annotations()
+        if load_series_trials and manifest.is_series:
+            manifest.members()
     except (CordageError, ValueError, RuntimeError, OSError) as exc:
         msg = f"Couldn't load '{path}': {exc}"
         raise ManifestLoadError(msg) from exc
 
-    return experiment
+    return manifest
 
 
 def scan(
@@ -661,10 +628,10 @@ def scan(
     *,
     skip_hidden: bool = True,
     errors: Literal["raise", "warn", "skip"] = "warn",
-) -> list[Experiment]:
-    """Load all experiments below `results_path`.
+) -> list[Manifest]:
+    """Load all manifests below `results_path`.
 
-    Series claim their subtree, so their member trials are not returned
+    Series claim their subtree, so their members are not returned
     separately. Broken manifests are handled according to `errors`:
     `"raise"` aborts on the first failure, `"warn"` logs a warning and
     skips the manifest (the default), `"skip"` silently skips it.
@@ -688,7 +655,7 @@ def scan(
     candidates.sort(key=lambda p: (len(p.parts), str(p)))
 
     claimed_series: list[Path] = []
-    experiments = []
+    manifests: list[Manifest] = []
 
     for path in candidates:
         if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
@@ -696,7 +663,7 @@ def scan(
             continue
 
         try:
-            experiment = load(path)
+            manifest = load(path)
         except ManifestLoadError as exc:
             if errors == "raise":
                 raise
@@ -704,9 +671,9 @@ def scan(
                 logger.warning("%s", str(exc))
             continue
 
-        if experiment.manifest.is_series:
+        if manifest.is_series:
             claimed_series.append(path)
 
-        experiments.append(experiment)
+        manifests.append(manifest)
 
-    return sorted(experiments, key=lambda exp: exp.output_dir)
+    return sorted(manifests, key=lambda manifest: manifest.output_dir or Path())

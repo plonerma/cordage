@@ -11,7 +11,7 @@ from cordage.exceptions import SeriesSpecError
 from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
-def test_trial_series_list(settings, resources_path):
+def test_series_list_creation(settings, resources_path):
     trial_store: list[cordage.Trial] = []
 
     def func(config: Config, cordage_trial: cordage.Trial, trial_store=trial_store):  # noqa: ARG001
@@ -27,9 +27,10 @@ def test_trial_series_list(settings, resources_path):
 
     for i, t in zip(range(1, 6), trial_store, strict=False):
         assert t.manifest.additional_info["trial_index"] == i
-        assert t.config.alpha.a == i
-        assert t.config.alpha.b == f"b{i}"
-        assert t.config.beta.a == f"c{i}"
+        config = t.manifest.typed_config(Config)
+        assert config.alpha.a == i
+        assert config.alpha.b == f"b{i}"
+        assert config.beta.a == f"c{i}"
 
         assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 
@@ -52,12 +53,14 @@ def test_more_trial_series(settings, resources_path, letter, zero_pad):
         settings=settings,
     )
 
-    assert len(trial_store) == trial_store[0].config.alphas * trial_store[0].config.betas
+    base = trial_store[0].manifest.typed_config(Config)
+    assert len(trial_store) == base.alphas * base.betas
 
     for i, trial in enumerate(trial_store, start=1):
-        assert trial.config.alpha.b == "b1"
-        assert trial.config.beta.a == "c" + str(math.ceil(i / trial_store[0].config.alphas))
-        assert trial.config.alpha.a == 1 + ((i - 1) % trial_store[0].config.alphas)
+        config = trial.manifest.typed_config(Config)
+        assert config.alpha.b == "b1"
+        assert config.beta.a == "c" + str(math.ceil(i / base.alphas))
+        assert config.alpha.a == 1 + ((i - 1) % base.alphas)
 
         assert trial.manifest.parent_dir is not None
         assert trial.manifest.parent_dir.parts[-1] == "experiment"
@@ -103,9 +106,10 @@ def test_partial_series_execution(settings, resources_path, expected_trials, arg
 
     for i, t in zip(expected_trials, trial_store, strict=False):
         assert t.manifest.additional_info["trial_index"] == i
-        assert t.config.alpha.a == i
-        assert t.config.alpha.b == f"b{i}"
-        assert t.config.beta.a == f"c{i}"
+        config = t.manifest.typed_config(Config)
+        assert config.alpha.a == i
+        assert config.alpha.b == f"b{i}"
+        assert config.beta.a == f"c{i}"
 
         assert t.output_dir == settings.base_output_dir / "experiment" / str(i)
 

@@ -98,7 +98,7 @@ class RunParser:
                 type=Path,
                 help="Path to use as the output directory.",
                 default=MISSING,
-                dest=self.settings._output_dir_key,
+                dest=self.settings.param_name_output_dir,
                 metavar="PATH",
             )
 

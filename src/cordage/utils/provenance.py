@@ -1,0 +1,170 @@
+"""Records where config field values came from."""
+
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from cordage.exceptions import ConfigConflictError
+from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
+from cordage.utils.log import logger
+
+OriginKind = Literal["default", "file", "cli", "series", "generated", "default-unknown"]
+
+
+@dataclass(frozen=True)
+class Origin:
+    """A source that supplied a config field value."""
+
+    kind: OriginKind
+    source: Path | None = None
+    sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        assert (self.source is None) == (self.kind != "file")
+
+    def __str__(self) -> str:
+        if self.kind == "file":
+            return f"file:{self.source}"
+        return self.kind
+
+
+@dataclass(frozen=True)
+class ProvenanceEntry:
+    """The origins of one config field, in supply order."""
+
+    origins: tuple[Origin, ...]
+
+    @property
+    def winner(self) -> Origin:
+        return self.origins[-1]
+
+    @property
+    def is_overlap(self) -> bool:
+        return len(self.origins) > 1
+
+    @property
+    def source_overwritten_by_series(self) -> Origin | None:
+        """The source replaced by a series override, if any."""
+        if self.winner.kind != "series":
+            return None
+        return next(
+            (o for o in reversed(self.origins[:-1]) if o.kind != "series"),
+            None,
+        )
+
+
+class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
+    """Flat map from config field path to its provenance entry."""
+
+    def __getitem__(self, key: ConfigFieldPathLike) -> ProvenanceEntry:
+        return super().__getitem__(ConfigFieldPath(key))
+
+    @staticmethod
+    def paths_overlap(a: ConfigFieldPath, b: ConfigFieldPath) -> bool:
+        """True if either path is a prefix of the other."""
+        return a[: len(b)] == b or b[: len(a)] == a
+
+    @staticmethod
+    def _describe_overlap(name: ConfigFieldPath, entry: ProvenanceEntry) -> str:
+        """Describe one field set by more than one source."""
+        sources = [str(origin) for origin in entry.origins]
+        return f"'{name}' ({', '.join(sources[:-1])}; winner {sources[-1]})"
+
+    def add(
+        self,
+        path: ConfigFieldPathLike,
+        origin: Origin,
+        *,
+        ignore: Collection[str] = (),
+    ) -> None:
+        """Append an origin to a path, pruning conflicting paths."""
+        path = ConfigFieldPath(path)
+        if path[0] in ignore:
+            return
+
+        origins: tuple[Origin, ...]
+
+        if path in self:
+            origins = (*self[path].origins, origin)
+
+        else:
+            pruned_subtree = [key for key in self if key != path and self.paths_overlap(key, path)]
+
+            for key in pruned_subtree:
+                del self[key]
+
+            origins = (origin,)
+
+        self[path] = ProvenanceEntry(origins)
+
+    def add_default_origin(self, path: ConfigFieldPathLike, *, unknown: bool = False) -> bool:
+        """Set a default origin unless a related path is set.
+
+        Return whether it was recorded.
+        """
+        candidate = ConfigFieldPath(path)
+        # Existing parent covers subtree -> no child default used.
+        # Existing child specifies nested value -> no parent default.
+        if any(self.paths_overlap(key, candidate) for key in self):
+            return False
+        kind: OriginKind = "default-unknown" if unknown else "default"
+        self.add(candidate, Origin(kind=kind))
+        return True
+
+    def overlaps_summary(self, *, limit: int = 10) -> str:
+        """Summarize overlapping fields, showing at most ``limit``."""
+        overlaps = [
+            (name, entry)
+            for name, entry in self.items()
+            if entry.is_overlap and entry.winner.kind != "series"
+        ]
+        if not overlaps:
+            return ""
+
+        shown = "; ".join(self._describe_overlap(name, entry) for name, entry in overlaps[:limit])
+        hidden = len(overlaps) - limit
+        if hidden > 0:
+            shown = f"{shown}; and {hidden} more" if shown else f"{len(overlaps)} fields"
+        return shown
+
+    def merge_source(
+        self,
+        *,
+        config: dict[str, Any],
+        update: Mapping[str, Any],
+        origin: Origin,
+        ignore: Collection[str] = (),
+        prefix: ConfigFieldPathLike = (),
+    ) -> dict[str, Any]:
+        """Merge a source's values and record their origin."""
+
+        for k, v in update.items():
+            name = ConfigFieldPath((*prefix, k))
+            if isinstance(v, Mapping):
+                if not isinstance(config.get(k), dict):
+                    config[k] = {}
+                self.merge_source(
+                    config=config[k],
+                    update=v,
+                    origin=origin,
+                    ignore=ignore,
+                    prefix=name,
+                )
+            else:
+                # Change value and track provenance
+                config[k] = v
+                self.add(name, origin, ignore=ignore)
+
+        return config
+
+    def check_overlaps(self, *, error: bool, warn: bool = False) -> None:
+        """Raise or warn about multiply-supplied fields."""
+        summary = self.overlaps_summary()
+        if not summary:
+            return
+        message = f"Config fields set by more than one source: {summary}"
+        if error:
+            raise ConfigConflictError(message)
+        if warn:
+            logger.warning("%s", message)

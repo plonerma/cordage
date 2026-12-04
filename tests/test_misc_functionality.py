@@ -24,8 +24,7 @@ def test_timing(settings):
     assert trial.manifest_path == manifest_path
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     assert manifest.duration.total_seconds() < 1.1
     assert manifest.duration.total_seconds() > 0.9
@@ -87,6 +86,7 @@ def test_scan_with_relative_path(monkeypatch, tmp_path):
     all_exp = cordage.scan("../run/results")
 
     assert len(all_exp) == 1
+    assert all_exp[0].output_dir is not None
     assert str(all_exp[0].output_dir).startswith("..")
     assert all_exp[0].output_dir.resolve() == output_dir
     assert all_exp[0].result is None

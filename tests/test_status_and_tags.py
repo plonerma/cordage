@@ -10,7 +10,7 @@ from cordage.runner import RunContext
 log = logging.getLogger(__name__)
 
 
-def test_trial_series_list(settings, resources_path):
+def test_series_status_and_tag_filtering(settings, resources_path):
     settings.output_dir_format = "nested/structure/experiment{collision_suffix}"
 
     series_path = settings.base_output_dir / "nested" / "structure" / "experiment"
@@ -19,7 +19,7 @@ def test_trial_series_list(settings, resources_path):
         return [
             exp
             for exp in cordage.scan(series_path)
-            if exp.has_status(*status) and exp.manifest.has_tag(*tag)
+            if exp.has_status(*status) and exp.has_tag(*tag)
         ]
 
     def func(config: Config, cordage_trial: cordage.Trial):
@@ -48,9 +48,9 @@ def test_trial_series_list(settings, resources_path):
     all_experiments = cordage.scan(series_path)
 
     # experiments are sorted
-    assert (all_experiments[0].output_dir < all_experiments[1].output_dir) and (
-        all_experiments[1].output_dir < all_experiments[2].output_dir
-    )
+    first, second, third = (manifest.output_dir for manifest in all_experiments)
+    assert first is not None and second is not None and third is not None
+    assert first < second < third
 
     assert len(load_filtered()) == 3
     assert len(load_filtered(status=["complete"])) == 2
@@ -76,8 +76,8 @@ def test_annotation_comment(settings):
     )
 
     exp = cordage.load(settings.base_output_dir / "experiment")
-    assert exp.manifest.comment == test_comment
-    assert exp.manifest.annotations["comment"] == test_comment
+    assert exp.comment == test_comment
+    assert exp.annotations["comment"] == test_comment
 
 
 def test_annotation_comment_addition(settings, resources_path):
@@ -92,8 +92,8 @@ def test_annotation_comment_addition(settings, resources_path):
     cordage.run(func, args=["--cordage-comment", test_comment, str(conf_path)], settings=settings)
 
     exp = cordage.load(settings.base_output_dir / "experiment")
-    assert exp.manifest.comment == expected_comment
-    assert exp.manifest.annotations["comment"] == expected_comment
+    assert exp.comment == expected_comment
+    assert exp.annotations["comment"] == expected_comment
 
 
 def test_config_annotation_comment(settings, resources_path):
@@ -107,7 +107,7 @@ def test_config_annotation_comment(settings, resources_path):
     cordage.run(func, args=[str(conf_path)], settings=settings)
 
     exp = cordage.load(settings.base_output_dir / "experiment")
-    assert exp.manifest.comment == expected_comment
+    assert exp.comment == expected_comment
     assert exp.annotations["comment"] == expected_comment
 
 

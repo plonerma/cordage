@@ -16,13 +16,20 @@ from typing import TYPE_CHECKING, Any
 from docstring_parser import parse as parse_docstring
 
 from cordage.cli import RunParser, remove_missing_values
-from cordage.config_resolution import combine_comments, load_configs, merge_config
+from cordage.config_resolution import (
+    combine_comments,
+    load_configs,
+    merge_config,
+    record_generated_output_dir,
+    resolve_defaults_with_provenance,
+)
 from cordage.exceptions import InvalidValueError
 from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
+from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.type_resolution import resolve_type_annotations
 
 if TYPE_CHECKING:
@@ -47,8 +54,9 @@ def build_func_kwargs(
             raise TypeError(msg)
 
         if name == settings.param_name_config:
-            # pass the configuration
-            func_kw[name] = trial.config
+            # build the typed config from the record
+            assert trial.config_cls is not None
+            func_kw[name] = trial.manifest.typed_config(trial.config_cls)
 
         elif not settings.config_only:
             if name == settings.param_name_output_dir:
@@ -224,12 +232,17 @@ class RunContext:
         argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)
-        file_data = (
-            load_configs(config_paths, settings=self.settings)
-            if config_paths is not None
-            else None
+        if config_paths is not None:
+            file_data, file_origins = load_configs(config_paths, settings=self.settings)
+        else:
+            file_data, file_origins = None, ProvenanceMap()
+        inputs = merge_config(argument_data, file_data, file_origins, settings=self.settings)
+
+        record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
+
+        defaults, resolved_origins = resolve_defaults_with_provenance(
+            self.main_config_cls, inputs.base_config, origins=inputs.origins
         )
-        inputs = merge_config(argument_data, file_data, settings=self.settings)
 
         series_kw: dict[str, Any] = {}
         if not self.settings.config_only:
@@ -244,18 +257,19 @@ class RunContext:
             settings=self.settings,
             status=Status.PENDING,
             additional_info={"description": self.description, "parsed_arguments": args},
+            provenance=resolved_origins,
+            defaults=defaults,
             **series_kw,
         )
+
+        series.manifest.provenance.check_overlaps(error=self.settings.overlap_error)
 
         if not self.settings.config_only:
             series.manifest.comment = combine_comments(inputs.file_comment, inputs.cli_comment)
 
         logger.debug("%d experiments found in configuration", len(series))
 
-        if series.is_singular:
-            return next(iter(series))
-        else:
-            return series
+        return next(iter(series)) if series.is_singular else series
 
     def from_configuration(
         self,

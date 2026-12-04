@@ -117,6 +117,22 @@ def test_normalize_series_spec_nests_dotted_keys():
     assert series_spec.normalize_series_spec(None) is None
 
 
+def test_normalized_series_spec_owns_its_leaves():
+    source = [{"a": [1]}]
+    normalized = series_spec.normalize_series_spec(source)
+    assert isinstance(normalized, list)
+    normalized[0]["a"].append(2)
+    assert source == [{"a": [1]}]
+
+
+def test_trial_updates_own_their_leaves():
+    spec = {"a": [[1], [2]]}
+    updates = list(series_spec.iter_trial_updates(spec))
+    updates[0]["a"].append(3)
+    assert spec == {"a": [[1], [2]]}
+    assert updates[1] == {"a": [2]}
+
+
 def test_effective_indices_all():
     assert series_spec.effective_indices(None, 3) == [1, 2, 3]
     assert series_spec.effective_indices([], 3) == [1, 2, 3]
@@ -133,11 +149,14 @@ def test_effective_indices_dedupes():
     assert series_spec.effective_indices([1, (1, 2), 2], 5) == [1, 2]
 
 
-def test_effective_indices_out_of_range_range_rejected():
+@pytest.mark.parametrize(
+    "indices",
+    [[100], [(50, 100)], [(2, 100)]],
+    ids=["index", "range", "open-ended-range"],
+)
+def test_effective_indices_rejects_out_of_range(indices):
     with pytest.raises(SeriesSpecError):
-        series_spec.effective_indices([(50, 100)], 3)
-    with pytest.raises(SeriesSpecError):
-        series_spec.effective_indices([(2, 100)], 3)
+        series_spec.effective_indices(indices, 3)
 
 
 def _entry_options(total):
@@ -198,8 +217,3 @@ def test_validate_trial_indices_rejects_out_of_range_bound():
 def test_validate_trial_indices_rejects_reversed_range():
     with pytest.raises(SeriesSpecError):
         series_spec.validate_trial_indices([(3, 1)], 5)
-
-
-def test_effective_indices_raises_on_out_of_range():
-    with pytest.raises(SeriesSpecError):
-        series_spec.effective_indices([100], 3)

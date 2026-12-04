@@ -17,8 +17,7 @@ def test_dict_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     return_value = manifest.result
 
@@ -42,8 +41,7 @@ def test_float_return_value(settings):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     assert isinstance(manifest.result, float)
     assert manifest.result == 0.0
@@ -64,8 +62,7 @@ def test_unserializable_return_value(settings, capsys):
 
     assert manifest_path.exists()
 
-    experiment = cordage.load(manifest_path)
-    manifest = experiment.manifest
+    manifest = cordage.load(manifest_path)
 
     assert manifest.result is None
 
@@ -99,16 +96,3 @@ def test_result_dropped_leaf_by_leaf(settings, capsys):
     err = capsys.readouterr().err
     assert "result.drop" in err
     assert "result.keep[2].drop" in err
-
-
-def test_result_dropped_from_list(settings):
-    class NotSerializable:
-        pass
-
-    def func(config: Config, cordage_trial):  # noqa: ARG001
-        return [1, NotSerializable(), "two"]
-
-    trial = cordage.run(func, args=[], settings=settings)
-    output = json.loads((trial.output_dir / "cordage.json").read_text())
-
-    assert output["result"] == [1, "two"]

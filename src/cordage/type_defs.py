@@ -4,12 +4,25 @@ This module is a leaf: it must not import from elsewhere in cordage.
 """
 
 from enum import Enum
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeAlias, TypeVar
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 ConfigClass = TypeVar("ConfigClass", bound="DataclassInstance")
+
+ConfigFieldPathLike: TypeAlias = tuple[str, ...]
+
+
+class ConfigFieldPath(tuple[str, ...]):
+    """A dotted config field path, stored as its component tuple."""
+
+    def __str__(self) -> str:
+        return ".".join(self)
+
+    def __repr__(self) -> str:
+        return f"ConfigFieldPath({str(self)!r})"
+
 
 TrialIndicesEntry = tuple[int | None, int | None] | int
 TrialIndices = list[TrialIndicesEntry]

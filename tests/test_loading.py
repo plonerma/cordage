@@ -1,10 +1,11 @@
+import json
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import pytest
 from config_classes import NestedConfig, SimpleConfig
 
 import cordage
-from cordage import Series, Trial
 from cordage.utils.log import logger
 
 
@@ -19,21 +20,127 @@ def test_manifest_loading_config_class_casting(settings):
 
     assert manifest_path.exists()
 
-    # try loading as dict
-    experiment = cordage.load(manifest_path)
-    assert isinstance(experiment, Trial)
-    with pytest.raises(AttributeError):
-        assert isinstance(experiment.config, dict)
-    assert isinstance(experiment.manifest.configuration, dict)
-    assert experiment.manifest.configuration["a"] == 1
-    assert experiment.manifest.configuration["b"] == "2"
+    manifest = cordage.load(manifest_path)
+    assert isinstance(manifest, cordage.Manifest)
+    assert isinstance(manifest.configuration, dict)
+    assert manifest.configuration["a"] == 1
+    assert manifest.configuration["b"] == "2"
 
-    # try loading with config class
-    experiment = cordage.load(manifest_path, config_cls=SimpleConfig)
-    assert isinstance(experiment, Trial)
-    assert isinstance(experiment.config, SimpleConfig)
-    assert experiment.config.a == 1
-    assert experiment.config.b == "2"
+    typed = manifest.typed_config(SimpleConfig)
+    assert isinstance(typed, SimpleConfig)
+    assert typed.a == 1
+    assert typed.b == "2"
+
+
+def test_defaults_and_provenance_round_trip(settings):
+    @dataclass
+    class Inner:
+        a: int = 1
+        b: str = "inner"
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=Inner)
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.manifest_version == 2
+    assert loaded.defaults == trial.manifest.defaults
+    assert loaded.provenance == trial.manifest.provenance
+    assert loaded.config() == trial.manifest.config()
+    assert loaded.resolved_complete is True
+    assert loaded.skipped_fields() == []
+
+    data = json.loads((trial.output_dir / "cordage.json").read_text())
+    assert list(data["defaults"]) == sorted(data["defaults"])
+    assert list(data["provenance"]) == sorted(data["provenance"])
+    assert all(isinstance(key, str) for key in data["defaults"])
+
+
+def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):
+    @dataclass
+    class Inner:
+        x: int = 1
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=lambda: Inner(x=9))
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+    warnings: list[str] = []
+
+    def record(message, *args):
+        warnings.append(message % args if args else message)
+
+    monkeypatch.setattr(logger, "warning", record)
+
+    loaded.config(include_defaults=False)
+    assert not any("default factory" in warning for warning in warnings)
+
+    loaded.config(include_defaults=True)
+    assert any("default factory" in warning for warning in warnings)
+
+
+def test_skipped_fields_and_resolved_complete_after_load(settings):
+    @dataclass
+    class Inner:
+        x: int = 1
+
+    @dataclass
+    class Config:
+        inner: Inner = field(default_factory=lambda: Inner(x=9))
+        other: int = 2
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.resolved_complete is False
+    assert loaded.skipped_fields() == [("inner",)]
+
+
+def test_rerun_reproduces_values_after_default_change(settings, tmp_path):
+    @dataclass
+    class OriginalConfig:
+        a: int = 1
+        label: str = "original"
+
+    @dataclass
+    class ChangedConfig:
+        a: int = 99
+        label: str = "changed"
+
+    def original(config: OriginalConfig):
+        pass
+
+    def changed(config: ChangedConfig):
+        pass
+
+    trial = cordage.run(original, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.derive_config(include_defaults=False) == {}
+
+    rerun_path = tmp_path / "rerun.json"
+    rerun_path.write_text(json.dumps(loaded.derive_config()))
+
+    rerun = cordage.run(changed, args=[str(rerun_path)], settings=settings)
+    typed = rerun.manifest.typed_config(ChangedConfig)
+
+    assert typed.a == 1
+    assert typed.label == "original"
 
 
 def test_trial_series_loading(settings, resources_path, capsys):
@@ -48,11 +155,12 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
     series = cordage.scan(settings.base_output_dir)[0]
 
-    assert isinstance(series, Series)
+    assert isinstance(series, cordage.Manifest)
+    assert series.is_series
 
-    assert len(series) == 5
-
-    assert all(isinstance(trial, Trial) for trial in series)
+    members = series.members()
+    assert len(members) == 5
+    assert all(isinstance(trial, cordage.Manifest) for trial in members)
 
     # test log stream
     captured = capsys.readouterr()
@@ -69,21 +177,19 @@ def test_trial_series_loading(settings, resources_path, capsys):
 
     # after loading the series trials, the configs are merely nested
     # dictionaries
-    for i, trial in enumerate(series):
-        with pytest.raises(AttributeError):
-            assert isinstance(trial.config, dict)
-
-        config = trial.manifest.configuration
+    for i, trial in enumerate(members):
+        config = trial.configuration
 
         assert config["alpha"]["b"] == f"b{i + 1}"
-        assert trial.manifest.has_tag(f"b{i + 1}")
+        assert trial.has_tag(f"b{i + 1}")
 
-        assert isinstance(trial.manifest.start_time, datetime)
+        assert isinstance(trial.start_time, datetime)
 
         # test logging was performed correctly
-        assert trial.log_path.exists()
+        log_path = trial.output_dir / settings.logging_filename
+        assert log_path.exists()
 
-        with trial.log_path.open("r") as fp:
+        with log_path.open("r") as fp:
             log_lines = list(fp)
 
             for j in range(3):
@@ -107,19 +213,18 @@ def test_trial_series_loading_with_config_class(settings, resources_path):
 
     output_dir = series.output_dir
 
-    series = cordage.load(output_dir, config_cls=NestedConfig)
+    series = cordage.load(output_dir)
 
-    assert isinstance(series, Series)
+    assert isinstance(series, cordage.Manifest)
+    assert series.is_series
 
-    assert len(series) == 5
+    members = series.members()
+    assert len(members) == 5
 
-    assert all(isinstance(trial, Trial) for trial in series)
-
-    # after loading the series trials, the configs are merely nested
-    # dictionaries
-    for i, trial in enumerate(series):
-        assert isinstance(trial.config, NestedConfig)
-        assert trial.config.alpha.b == f"b{i + 1}"
+    for i, trial in enumerate(members):
+        config = trial.typed_config(NestedConfig)
+        assert isinstance(config, NestedConfig)
+        assert config.alpha.b == f"b{i + 1}"
 
 
 def test_scan_lists_series_only(settings, resources_path):
@@ -135,7 +240,7 @@ def test_scan_lists_series_only(settings, resources_path):
     experiments = cordage.scan(settings.base_output_dir)
 
     assert len(experiments) == 1
-    assert isinstance(experiments[0], Series)
+    assert experiments[0].is_series
 
 
 def _two_runs(settings, func):
