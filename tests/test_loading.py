@@ -89,6 +89,38 @@ def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):
     assert any("default factory" in warning for warning in warnings)
 
 
+def test_rerun_reproduces_values_after_default_change(settings, tmp_path):
+    @dataclass
+    class OriginalConfig:
+        a: int = 1
+        label: str = "original"
+
+    @dataclass
+    class ChangedConfig:
+        a: int = 99
+        label: str = "changed"
+
+    def original(config: OriginalConfig):
+        pass
+
+    def changed(config: ChangedConfig):
+        pass
+
+    trial = cordage.run(original, args=[], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert loaded.derive_config(include_defaults=False) == {}
+
+    rerun_path = tmp_path / "rerun.json"
+    rerun_path.write_text(json.dumps(loaded.derive_config()))
+
+    rerun = cordage.run(changed, args=[str(rerun_path)], settings=settings)
+    typed = rerun.manifest.typed_config(ChangedConfig)
+
+    assert typed.a == 1
+    assert typed.label == "original"
+
+
 def test_trial_series_loading(settings, resources_path, capsys):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.manifest.add_tag(config.alpha.b)

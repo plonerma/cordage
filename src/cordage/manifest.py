@@ -192,6 +192,14 @@ class Manifest(AnnotationsMixin):
                     )
         return data
 
+    def derive_config(self, *, include_defaults: bool = True) -> dict[str, Any]:
+        """Build a config dict for a rerun of this experiment.
+
+        Defaults are included unless asked for the passed view, so a
+        rerun keeps the original values even if class defaults change.
+        """
+        return self.config(include_defaults=include_defaults)
+
     def typed_config(self, config_cls: type[ConfigT]) -> ConfigT:
         """Build typed config, injecting output dir if expected."""
         data = self.config(include_defaults=False)
