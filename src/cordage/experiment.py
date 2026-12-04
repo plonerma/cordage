@@ -534,6 +534,7 @@ class Series(Experiment[ConfigClass]):
             "output_dir": None,
             "configuration": {},
             "additional_info": {},
+            "annotations": {},
             "status": Status.UNKNOWN,
             "parent_dir": None,
             "provenance": ProvenanceMap(self.manifest.provenance),
