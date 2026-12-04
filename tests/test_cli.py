@@ -191,7 +191,7 @@ def test_int_literal_keeps_value_option(settings):
     ("config_cls", "first_option", "nested_prefix"),
     [
         (RecursiveConfig, "--name", "--child."),
-        (RecursiveA, "--b", "--b.a"),
+        (RecursiveA, "--b", "--b.a."),
     ],
     ids=["self", "mutual"],
 )

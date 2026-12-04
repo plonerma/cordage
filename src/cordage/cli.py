@@ -264,6 +264,7 @@ class RunParser:
             logger.warning(
                 "Recursive config `%s` at `%s`; not expanded", config_cls.__name__, prefix
             )
+            return
 
         visited = visited | {config_cls}
 
