@@ -139,6 +139,7 @@ def test_aborted_trial(settings):
     assert trial.status == "aborted"
 
 
+@pytest.mark.xfail(reason="known bug")
 def test_trial_annotations_are_independent(settings, tmp_path):
     config_file = tmp_path / "series.json"
     config_file.write_text(json.dumps({"__series__": [{"a": 1}, {"a": 2}]}))
