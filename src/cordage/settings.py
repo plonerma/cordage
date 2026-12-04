@@ -1,9 +1,11 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from os import PathLike
 from pathlib import Path
-from typing import ClassVar, Union
+from typing import Any, ClassVar, Union
 
+from cordage.exceptions import InvalidValueError
 from cordage.run_stack import current_experiment
 from cordage.utils.log import logger
 from cordage.utils.serialization import from_dict as config_from_dict
@@ -26,6 +28,26 @@ def resolve_settings(settings: "Settings | PathLike | dict | str | None") -> "Se
         return current.manifest.settings
 
     return Settings.resolve(None)
+
+
+SUPPORTED_OUTPUT_DIR_KEYS: tuple[str, ...] = ("function", "start_time", "collision_suffix")
+
+
+def format_output_dir(output_dir_format: str, values: Mapping[str, Any]) -> str:
+    """Expand output_dir_format with the supported placeholders."""
+    supported = {key: values[key] for key in SUPPORTED_OUTPUT_DIR_KEYS if key in values}
+    try:
+        return output_dir_format.format(**supported)
+    except KeyError as exc:
+        key = exc.args[0]
+        msg = (
+            f"Placeholder {key!r} is not supported in output_dir_format. "
+            f"Supported placeholders: {', '.join(SUPPORTED_OUTPUT_DIR_KEYS)}."
+        )
+        raise InvalidValueError(msg) from exc
+    except (ValueError, IndexError, AttributeError) as exc:
+        msg = f"Invalid output_dir_format {output_dir_format!r}: {exc}"
+        raise InvalidValueError(msg) from exc
 
 
 @dataclass
@@ -86,11 +108,13 @@ class Settings:
     def validate_format_strings(self) -> None:
         dummy_time = datetime.now(timezone.utc).astimezone()
 
-        # check the format strings
-        self.output_dir_format.format(
-            function="some_function",
-            collision_suffix="_2",
-            start_time=dummy_time,
+        format_output_dir(
+            self.output_dir_format,
+            {
+                "function": "some_function",
+                "collision_suffix": "_2",
+                "start_time": dummy_time,
+            },
         )
 
     @classmethod

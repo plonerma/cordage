@@ -65,7 +65,7 @@ are created):
 - `{function}` — name of the wrapped function
 - `{collision_suffix}` — `_2`, `_3`, … if the directory already exists (empty otherwise)
 
-Any other placeholder is rejected when the settings are created.
+Any other placeholder raises `InvalidValueError` when the settings are created or when the output directory is generated; other manifest fields are not available to the format string.
 
 For a series, each trial gets a subdirectory named after its 1-based index
 (`1`, `2`, …). Set `zero_pad_trial_output_dir = true` to pad the indices to

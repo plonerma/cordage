@@ -29,7 +29,7 @@ from cordage.series_spec import (
     validate_series_spec,
     validate_trial_indices,
 )
-from cordage.settings import Settings
+from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
@@ -219,9 +219,13 @@ class Experiment(Generic[ConfigClass]):
 
         for i in count(1):
             suffix = "" if i == 1 else f"_{i}"
-            path = self.settings.base_output_dir / self.settings.output_dir_format.format(
-                **self.manifest.__dict__,
-                collision_suffix=suffix,
+            path = self.settings.base_output_dir / format_output_dir(
+                self.settings.output_dir_format,
+                {
+                    "function": self.manifest.function,
+                    "start_time": self.manifest.start_time,
+                    "collision_suffix": suffix,
+                },
             )
 
             if path in tried_paths:

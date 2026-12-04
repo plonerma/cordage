@@ -23,12 +23,12 @@ def test_format_string_validation(settings):
     # This should be valid
     _ = Settings()
 
-    with pytest.raises(KeyError):
+    with pytest.raises(cordage.exceptions.InvalidValueError):
         _ = dataclasses.replace(settings, output_dir_format="{non_existing_field}")
 
     _ = dataclasses.replace(settings, output_dir_format="{collision_suffix}")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(cordage.exceptions.InvalidValueError):
         _ = dataclasses.replace(settings, output_dir_format="{function:%Y}")
 
 
