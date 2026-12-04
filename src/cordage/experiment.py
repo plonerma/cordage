@@ -180,8 +180,10 @@ class Experiment(Generic[ConfigClass]):
         """
         self.manifest.end_time = datetime.now(timezone.utc).astimezone()
         self.manifest.status = status
-        self.save()
-        self._teardown_logging()
+        try:
+            self.save()
+        finally:
+            self._teardown_logging()
 
     def handle_exception(
         self,
