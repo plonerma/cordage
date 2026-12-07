@@ -42,6 +42,8 @@ ConfigT = TypeVar("ConfigT", bound="DataclassInstance")
 
 MANIFEST_VERSION = 2
 
+NON_PERSISTED_FIELDS = frozenset({"annotations", "member_manifests"})
+
 logger = logging.getLogger("cordage")
 
 
@@ -229,12 +231,12 @@ class Manifest(AnnotationsMixin):
         return members
 
     def to_dict(self) -> dict:
-        # Annotations and members are not persisted. A field-wise build
-        # avoids deep-copying the result on every save.
+        # Non-persisted fields are skipped. A field-wise build avoids
+        # deep-copying the result on every save.
         data = {
             f.name: to_dict(getattr(self, f.name))
             for f in fields(self)
-            if f.name not in ("annotations", "member_manifests")
+            if f.name not in NON_PERSISTED_FIELDS
         }
         # dotted keys are JSON-safe; sorted for stable order
         defaults = {
@@ -251,9 +253,9 @@ class Manifest(AnnotationsMixin):
     @classmethod
     def from_dict(cls, data: Mapping) -> "Manifest":
         data = dict(data)
-        # ignore annotations smuggled into the manifest file
-        data.pop("annotations", None)
-        data.pop("member_manifests", None)
+        # ignore non-persisted fields smuggled into the manifest file
+        for name in NON_PERSISTED_FIELDS:
+            data.pop(name, None)
 
         version = data.get("manifest_version")
         if version is None:
