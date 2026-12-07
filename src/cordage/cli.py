@@ -51,20 +51,16 @@ def is_bool_literal(arg_type: Any) -> bool:
 
 
 class CordageArgumentParser(ArgumentParser):
-    """Parser that raises Cordage errors for invalid values."""
+    """Argument parser for a cordage run.
+
+    Adds the positional ``config_file`` argument, the Cordage-specific
+    options (``--trial-index``, ``--cordage-comment``, ``--output_dir``
+    unless disabled), and one option per nested field of the config
+    dataclass. Invalid values raise Cordage errors.
+    """
 
     def error(self, message: str) -> NoReturn:
         raise InvalidValueError(message)
-
-
-class RunParser:
-    """Construct the argument parser for a cordage run.
-
-    Adds the positional ``config_file`` argument, the
-    cordage-specific options (``--trial-index``, ``--cordage-comment``
-    and ``--output_dir``, unless disabled in the settings), and one
-    option per (nested) field of the configuration dataclass.
-    """
 
     def __init__(
         self,
@@ -72,20 +68,12 @@ class RunParser:
         *,
         description: str | None,
         usage_str: str,
+        config_cls: type["DataclassInstance"],
     ) -> None:
+        super().__init__(description=description, usage=usage_str, allow_abbrev=False)
         self.settings = settings
-        self.description = description
-        self.usage_str = usage_str
 
-    def build(self, config_cls: type["DataclassInstance"]) -> ArgumentParser:
-        """Build the parser for the given dataclass."""
-        parser = CordageArgumentParser(
-            description=self.description,
-            usage=self.usage_str,
-            allow_abbrev=False,
-        )
-
-        parser.add_argument(
+        self.add_argument(
             ".",
             metavar="config_file",
             nargs="*",
@@ -95,7 +83,7 @@ class RunParser:
         )
 
         if not self.settings.config_only:
-            parser.add_argument(
+            self.add_argument(
                 "--trial-index",
                 type=match_trial_range,
                 help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
@@ -104,7 +92,7 @@ class RunParser:
                 metavar="[N|N-M,...]",
             )
 
-            parser.add_argument(
+            self.add_argument(
                 "--cordage-comment",
                 type=str,
                 help="Add a comment to the annotation of this series.",
@@ -113,7 +101,7 @@ class RunParser:
                 metavar="COMMENT",
             )
 
-            parser.add_argument(
+            self.add_argument(
                 "--output_dir",
                 type=Path,
                 help="Path to use as the output directory.",
@@ -122,9 +110,8 @@ class RunParser:
                 metavar="PATH",
             )
 
-        self.arg_group_config = parser.add_argument_group("configuration")
+        self.arg_group_config = self.add_argument_group("configuration")
         self.add_arguments_to_parser(config_cls)
-        return parser
 
     def _add_argument_to_parser(
         self,

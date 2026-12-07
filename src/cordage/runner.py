@@ -9,7 +9,6 @@ logging, start/end) lives on the record in ``cordage.experiment``.
 import dataclasses
 import inspect
 import sys
-from argparse import ArgumentParser
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from os import PathLike
@@ -17,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
 
-from cordage.cli import RunParser, remove_missing_values
+from cordage.cli import CordageArgumentParser, remove_missing_values
 from cordage.config_resolution import (
     ConfigSource,
     MergedConfig,
@@ -137,7 +136,7 @@ class RunContext:
     settings: "Settings"
     main_config_cls: type["DataclassInstance"]
     description: str | None
-    argument_parser: ArgumentParser
+    argument_parser: CordageArgumentParser
     _func: "Callable"
     _func_parameters: Mapping[str, inspect.Parameter]
     _func_hints: dict[str, Any]
@@ -195,8 +194,12 @@ class RunContext:
             )
         self.description = description
 
-        parser = RunParser(self.settings, description=self.description, usage_str=self.usage_str)
-        self.argument_parser = parser.build(self.main_config_cls)
+        self.argument_parser = CordageArgumentParser(
+            self.settings,
+            description=self.description,
+            usage_str=self.usage_str,
+            config_cls=self.main_config_cls,
+        )
 
     @property
     def func(self) -> "Callable":
