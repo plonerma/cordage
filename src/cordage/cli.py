@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 SUPPORTED_PRIMITIVES = (int, bool, str, float, Path)
 
+# Not a valid identifier, so config fields cannot collide.
+CONFIG_FILES_KEY = "."
+
 
 def is_bool_literal(arg_type: Any) -> bool:
     """Whether `arg_type` is a Literal with both boolean values.
@@ -66,7 +69,7 @@ class CordageArgumentParser(ArgumentParser):
         self.settings = settings
 
         self.add_argument(
-            ".",
+            CONFIG_FILES_KEY,
             metavar="config_file",
             nargs="*",
             help="Top-level config files to load (optional); later files override earlier ones.",

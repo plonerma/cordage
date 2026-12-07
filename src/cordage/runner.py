@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
 
-from cordage.cli import CordageArgumentParser
+from cordage.cli import CONFIG_FILES_KEY, CordageArgumentParser
 from cordage.config_resolution import (
     ConfigSource,
     MergedConfig,
@@ -239,7 +239,7 @@ class RunContext:
         # construct parser
         argument_data: dict = vars(self.argument_parser.parse_args(args))
 
-        config_paths = argument_data.pop(".", None)
+        config_paths = argument_data.pop(CONFIG_FILES_KEY, None)
         sources = (
             load_config_sources(config_paths, settings=self.settings)
             if config_paths is not None
