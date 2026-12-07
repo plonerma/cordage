@@ -6,6 +6,7 @@ from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Union, cast, get_args, get_origin
 
 from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
+from cordage.utils.log import logger
 from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.type_resolution import resolve_type_annotations
 
@@ -143,12 +144,25 @@ def _resolve_dataclass_fields(
     defaults: dict[ConfigFieldPath, Any],
 ) -> None:
     """Record a dataclass's defaults, without building a config."""
-    hints = resolve_type_annotations(cls, include_extras=True)
+    hints, failures = resolve_type_annotations(cls, include_extras=True)
+
+    for name, failure in failures.items():
+        path = ConfigFieldPath((*prefix, name))
+        logger.warning(
+            "cannot resolve annotation at %s: %r (%s); defaults/provenance may be incomplete",
+            path,
+            failure.annotation,
+            failure.error,
+        )
+
+    # Failed annotations fall back to their raw form; the warnings above
+    # record that the resulting defaults and provenance are best-effort.
+    all_hints = {**hints, **{name: f.annotation for name, f in failures.items()}}
 
     for spec in dataclasses.fields(cls):
         if not spec.init:
             continue
-        hint = hints.get(spec.name, spec.type)
+        hint = all_hints.get(spec.name, spec.type)
         path = ConfigFieldPath((*prefix, spec.name))
         if spec.name in given_values:
             # Given fields keep the origin recorded by their source.
@@ -164,7 +178,7 @@ def _resolve_dataclass_fields(
 
     # InitVars are not fields; their defaults are class attributes.
     field_names = {spec.name for spec in dataclasses.fields(cls)}
-    for name, hint in hints.items():
+    for name, hint in all_hints.items():
         if name in field_names:
             continue
         path = ConfigFieldPath((*prefix, name))

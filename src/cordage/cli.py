@@ -276,7 +276,7 @@ class RunParser:
 
         # Iterate over all fields in the dataclass to add arguments to
         # the parser
-        type_hints = resolve_type_annotations(config_cls)
+        type_hints, failures = resolve_type_annotations(config_cls)
 
         for field in dataclasses.fields(config_cls):
             if not field.init:
@@ -299,10 +299,12 @@ class RunParser:
             help_text = field.metadata.get("help", param_doc.get(field.name, ""))
 
             if field.name not in type_hints:
+                failure = failures[field.name]
                 logger.warning(
-                    "field %s: cannot resolve annotation %r; excluded from CLI options",
+                    "field %s: cannot resolve annotation %r (%s); excluded from CLI options",
                     field.name,
-                    field.type,
+                    failure.annotation,
+                    failure.error,
                 )
                 continue
 

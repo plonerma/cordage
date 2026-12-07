@@ -32,12 +32,21 @@ from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
-from cordage.utils.type_resolution import resolve_type_annotations
+from cordage.utils.type_resolution import config_output_dir_type, resolve_type_annotations
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
     from cordage.settings import Settings
+    from cordage.utils.type_resolution import UnresolvedAnnotation
+
+
+def _unresolved_parameter_error(name: str, failure: "UnresolvedAnnotation") -> TypeError:
+    msg = (
+        f"Cannot resolve the annotation of parameter `{name}` "
+        f"({failure.annotation!r}): {failure.error}."
+    )
+    return TypeError(msg)
 
 
 def build_func_kwargs(
@@ -165,6 +174,9 @@ class RunContext:
             )
             raise TypeError(msg)
 
+        # Fail at setup in every mode: an unresolvable annotation would
+        # otherwise skip the origin and the injected value.
+        config_output_dir_type(config_cls, self.settings.param_name_output_dir)
         self.main_config_cls = config_cls
 
     @property
@@ -186,12 +198,20 @@ class RunContext:
     def set_function(self, func: "Callable") -> None:
         self._func = func
         self._func_parameters = inspect.signature(func).parameters
-        self._func_hints = resolve_type_annotations(func)
+        self._func_hints, func_failures = resolve_type_annotations(func)
         self._func_name = getattr(self.func, "__name__", "unnamed-function")
 
-        if self.settings.param_name_config not in self.func_parameters:
-            msg = f"Callable must accept config argument (as `{self.settings.param_name_config}`)."
+        config_param = self.settings.param_name_config
+        if config_param not in self.func_parameters:
+            msg = f"Callable must accept config argument (as `{config_param}`)."
             raise TypeError(msg)
+
+        if config_param in func_failures:
+            raise _unresolved_parameter_error(config_param, func_failures[config_param])
+
+        output_dir_param = self.settings.param_name_output_dir
+        if not self.settings.config_only and output_dir_param in func_failures:
+            raise _unresolved_parameter_error(output_dir_param, func_failures[output_dir_param])
 
     def construct_argument_parser(self) -> None:
         """Construct an argparser for a given config class."""
