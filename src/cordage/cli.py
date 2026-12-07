@@ -110,10 +110,10 @@ class CordageArgumentParser(ArgumentParser):
                 metavar="PATH",
             )
 
-        self.arg_group_config = self.add_argument_group("configuration")
-        self.add_arguments_to_parser(config_cls)
+        self.config_group = self.add_argument_group("configuration")
+        self.add_config_field_options(config_cls)
 
-    def _add_argument_to_parser(
+    def _add_field_option(
         self,
         arg_name: str,
         arg_type: Any,
@@ -123,14 +123,14 @@ class CordageArgumentParser(ArgumentParser):
     ) -> None:
         if arg_type is bool or is_bool_literal(arg_type):
             # Create a true/false flag -> the destination is identical
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 action="store_true",
                 default=MISSING,
                 help=help + " (set the value to True)",
             )
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--not-{arg_name}",
                 dest=arg_name,
                 action="store_false",
@@ -144,10 +144,10 @@ class CordageArgumentParser(ArgumentParser):
             if not isinstance(arg_type, type):
                 msg = f"Cannot build CLI options for non-class dataclass annotation: {arg_type!r}"
                 raise TypeError(msg)
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH"
             )
-            return self.add_arguments_to_parser(arg_type, prefix=arg_name, visited=visited)
+            return self.add_config_field_options(arg_type, prefix=arg_name, visited=visited)
 
         # Look the fields annotation to determine which type of argument
         # to add
@@ -167,7 +167,7 @@ class CordageArgumentParser(ArgumentParser):
                 )
                 return
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 type=literal_arg_type,
                 choices=choices,
@@ -181,14 +181,12 @@ class CordageArgumentParser(ArgumentParser):
 
             if len(args) == 1:
                 # optional
-                return self._add_argument_to_parser(arg_name, args[0], help=help, visited=visited)
+                return self._add_field_option(arg_name, args[0], help=help, visited=visited)
 
             elif all(get_origin(a) is Literal for a in args):
                 new_arg_type = Literal[tuple(chain(*(get_args(lit) for lit in args)))]  # ty: ignore[invalid-type-form]
 
-                return self._add_argument_to_parser(
-                    arg_name, new_arg_type, help=help, visited=visited
-                )
+                return self._add_field_option(arg_name, new_arg_type, help=help, visited=visited)
 
             else:
                 logger.info(
@@ -200,7 +198,7 @@ class CordageArgumentParser(ArgumentParser):
                 return
 
         elif arg_type in SUPPORTED_PRIMITIVES:
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}", type=arg_type, default=MISSING, help=help
             )
             return
@@ -214,7 +212,7 @@ class CordageArgumentParser(ArgumentParser):
                     msg = f"Enum {arg_type} has no value {s}"
                     raise ValueError(msg) from e
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 type=enum_from_string,
                 default=MISSING,
@@ -232,17 +230,16 @@ class CordageArgumentParser(ArgumentParser):
 
             return
 
-    def add_arguments_to_parser(
+    def add_config_field_options(
         self,
         config_cls: type["DataclassInstance"],
         *,
         prefix: str | None = None,
         visited: frozenset = frozenset(),
     ) -> None:
-        """Add all fields in the (nested) config class to the parser.
+        """Add one CLI option per field of the (nested) config class.
 
-        Recursively iterate over the fields adding arguments to the
-        parser.
+        Recursively iterate over the config fields.
         """
 
         if config_cls in visited:
@@ -295,7 +292,7 @@ class CordageArgumentParser(ArgumentParser):
                 )
                 continue
 
-            self._add_argument_to_parser(
+            self._add_field_option(
                 arg_name,
                 type_hints[field.name],
                 help=help_text,
