@@ -53,16 +53,6 @@ def validate_series_spec(spec: Any) -> None:
     raise SeriesSpecError(msg)
 
 
-def validate_series_config(config: Mapping) -> None:
-    """Validate cross-field constraints of the raw configuration."""
-    if (
-        config.get("series_skip", None) is not None
-        and config.get("series_trial", None) is not None
-    ):
-        msg = "Only one of `series_skip` and `series_trial` should be used."
-        raise SeriesSpecError(msg)
-
-
 def _only_list_nodes(d: Mapping) -> bool:
     for value in d.values():
         if isinstance(value, dict):

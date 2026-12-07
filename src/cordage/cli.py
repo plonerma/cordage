@@ -7,8 +7,7 @@ configuration dataclass.
 """
 
 import dataclasses
-from argparse import ArgumentParser
-from collections.abc import Mapping
+from argparse import SUPPRESS, ArgumentParser
 from enum import Enum
 from itertools import chain
 from pathlib import Path
@@ -27,14 +26,10 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 
-class MissingType:
-    def __repr__(self) -> str:
-        return "<MISSING>"
-
-
-MISSING = MissingType()
-
 SUPPORTED_PRIMITIVES = (int, bool, str, float, Path)
+
+# Not a valid identifier, so config fields cannot collide.
+CONFIG_FILES_KEY = "."
 
 
 def is_bool_literal(arg_type: Any) -> bool:
@@ -51,20 +46,16 @@ def is_bool_literal(arg_type: Any) -> bool:
 
 
 class CordageArgumentParser(ArgumentParser):
-    """Parser that raises Cordage errors for invalid values."""
+    """Argument parser for a cordage run.
+
+    Adds the positional ``config_file`` argument, the Cordage-specific
+    options (``--trial-index``, ``--cordage-comment``, ``--output_dir``
+    unless disabled), and one option per nested field of the config
+    dataclass. Invalid values raise Cordage errors.
+    """
 
     def error(self, message: str) -> NoReturn:
         raise InvalidValueError(message)
-
-
-class RunParser:
-    """Construct the argument parser for a cordage run.
-
-    Adds the positional ``config_file`` argument, the
-    cordage-specific options (``--trial-index``, ``--cordage-comment``
-    and ``--output_dir``, unless disabled in the settings), and one
-    option per (nested) field of the configuration dataclass.
-    """
 
     def __init__(
         self,
@@ -72,101 +63,86 @@ class RunParser:
         *,
         description: str | None,
         usage_str: str,
+        config_cls: type["DataclassInstance"],
     ) -> None:
+        super().__init__(description=description, usage=usage_str, allow_abbrev=False)
         self.settings = settings
-        self.description = description
-        self.usage_str = usage_str
 
-    def build(self, config_cls: type["DataclassInstance"]) -> ArgumentParser:
-        """Build the parser for the given dataclass."""
-        parser = CordageArgumentParser(
-            description=self.description,
-            usage=self.usage_str,
-            allow_abbrev=False,
-        )
-
-        parser.add_argument(
-            ".",
+        self.add_argument(
+            CONFIG_FILES_KEY,
             metavar="config_file",
             nargs="*",
             help="Top-level config files to load (optional); later files override earlier ones.",
             type=Path,
-            default=MISSING,
+            default=SUPPRESS,
         )
 
         if not self.settings.config_only:
-            parser.add_argument(
+            self.add_argument(
                 "--trial-index",
                 type=match_trial_range,
                 help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings._trial_indices_key,
                 metavar="[N|N-M,...]",
             )
 
-            parser.add_argument(
+            self.add_argument(
                 "--cordage-comment",
                 type=str,
                 help="Add a comment to the annotation of this series.",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings._experiment_comment_key,
                 metavar="COMMENT",
             )
 
-            parser.add_argument(
+            self.add_argument(
                 "--output_dir",
                 type=Path,
                 help="Path to use as the output directory.",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings.param_name_output_dir,
                 metavar="PATH",
             )
 
-        self.arg_group_config = parser.add_argument_group("configuration")
-        self.add_arguments_to_parser(config_cls)
-        return parser
+        self.config_group = self.add_argument_group("configuration")
+        self.add_config_field_options(config_cls)
 
-    def _add_argument_to_parser(
+    def _add_field_option(
         self,
         arg_name: str,
         arg_type: Any,
         *,
         help: str,  # noqa: A002
         visited: frozenset,
-        **kw,
     ) -> None:
         if arg_type is bool or is_bool_literal(arg_type):
             # Create a true/false flag -> the destination is identical
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 action="store_true",
-                default=MISSING,
+                default=SUPPRESS,
                 help=help + " (set the value to True)",
-                **kw,
             )
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--not-{arg_name}",
                 dest=arg_name,
                 action="store_false",
-                default=MISSING,
+                default=SUPPRESS,
                 help=help + " (set the value to False)",
-                **kw,
             )
             return
-
-        if get_origin(arg_type) is tuple:
-            arg_type = get_origin(arg_type)
 
         # If the field is also a dataclass, recurse (nested config)
         if dataclasses.is_dataclass(arg_type):
             if not isinstance(arg_type, type):
                 msg = f"Cannot build CLI options for non-class dataclass annotation: {arg_type!r}"
                 raise TypeError(msg)
-            self.arg_group_config.add_argument(
-                f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH", **kw
+            self.config_group.add_argument(
+                f"--{arg_name}", type=Path, default=SUPPRESS, help=help, metavar="PATH"
             )
-            return self.add_arguments_to_parser(arg_type, prefix=arg_name, visited=visited)
+            return self.add_config_field_options(arg_type, prefix=arg_name, visited=visited)
 
         # Look the fields annotation to determine which type of argument
         # to add
@@ -186,13 +162,12 @@ class RunParser:
                 )
                 return
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 type=literal_arg_type,
                 choices=choices,
-                default=MISSING,
+                default=SUPPRESS,
                 help=help,
-                **kw,
             )
             return
 
@@ -201,16 +176,12 @@ class RunParser:
 
             if len(args) == 1:
                 # optional
-                return self._add_argument_to_parser(
-                    arg_name, args[0], help=help, visited=visited, **kw
-                )
+                return self._add_field_option(arg_name, args[0], help=help, visited=visited)
 
             elif all(get_origin(a) is Literal for a in args):
                 new_arg_type = Literal[tuple(chain(*(get_args(lit) for lit in args)))]  # ty: ignore[invalid-type-form]
 
-                return self._add_argument_to_parser(
-                    arg_name, new_arg_type, help=help, visited=visited, **kw
-                )
+                return self._add_field_option(arg_name, new_arg_type, help=help, visited=visited)
 
             else:
                 logger.info(
@@ -222,8 +193,8 @@ class RunParser:
                 return
 
         elif arg_type in SUPPORTED_PRIMITIVES:
-            self.arg_group_config.add_argument(
-                f"--{arg_name}", type=arg_type, default=MISSING, help=help, **kw
+            self.config_group.add_argument(
+                f"--{arg_name}", type=arg_type, default=SUPPRESS, help=help
             )
             return
 
@@ -236,10 +207,10 @@ class RunParser:
                     msg = f"Enum {arg_type} has no value {s}"
                     raise ValueError(msg) from e
 
-            self.arg_group_config.add_argument(
+            self.config_group.add_argument(
                 f"--{arg_name}",
                 type=enum_from_string,
-                default=MISSING,
+                default=SUPPRESS,
                 help=help,
                 choices=list(arg_type),
             )
@@ -254,17 +225,16 @@ class RunParser:
 
             return
 
-    def add_arguments_to_parser(
+    def add_config_field_options(
         self,
         config_cls: type["DataclassInstance"],
         *,
         prefix: str | None = None,
         visited: frozenset = frozenset(),
     ) -> None:
-        """Add all fields in the (nested) config class to the parser.
+        """Add one CLI option per field of the (nested) config class.
 
-        Recursively iterate over the fields adding arguments to the
-        parser.
+        Recursively iterate over the config fields.
         """
 
         if config_cls in visited:
@@ -285,7 +255,7 @@ class RunParser:
 
         # Iterate over all fields in the dataclass to add arguments to
         # the parser
-        type_hints = resolve_type_annotations(config_cls)
+        type_hints, failures = resolve_type_annotations(config_cls)
 
         for field in dataclasses.fields(config_cls):
             if not field.init:
@@ -308,20 +278,18 @@ class RunParser:
             help_text = field.metadata.get("help", param_doc.get(field.name, ""))
 
             if field.name not in type_hints:
+                failure = failures[field.name]
                 logger.warning(
-                    "field %s: cannot resolve annotation %r; excluded from CLI options",
+                    "field %s: cannot resolve annotation %r (%s); excluded from CLI options",
                     field.name,
-                    field.type,
+                    failure.annotation,
+                    failure.error,
                 )
                 continue
 
-            self._add_argument_to_parser(
+            self._add_field_option(
                 arg_name,
                 type_hints[field.name],
                 help=help_text,
                 visited=visited,
             )
-
-
-def remove_missing_values(data: Mapping) -> dict[str, Any]:
-    return {k: v for k, v in data.items() if v is not MISSING}

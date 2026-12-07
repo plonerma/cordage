@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
 
-from cordage.cli import RunParser, remove_missing_values
+from cordage.cli import CONFIG_FILES_KEY, CordageArgumentParser
 from cordage.config_resolution import (
     ConfigSource,
     MergedConfig,
@@ -32,12 +32,21 @@ from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
-from cordage.utils.type_resolution import resolve_type_annotations
+from cordage.utils.type_resolution import config_output_dir_type, resolve_type_annotations
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
     from cordage.settings import Settings
+    from cordage.utils.type_resolution import UnresolvedAnnotation
+
+
+def _unresolved_parameter_error(name: str, failure: "UnresolvedAnnotation") -> TypeError:
+    msg = (
+        f"Cannot resolve the annotation of parameter `{name}` "
+        f"({failure.annotation!r}): {failure.error}."
+    )
+    return TypeError(msg)
 
 
 def build_func_kwargs(
@@ -126,6 +135,12 @@ class RunContext:
 
     settings: "Settings"
     main_config_cls: type["DataclassInstance"]
+    description: str | None
+    argument_parser: CordageArgumentParser
+    _func: "Callable"
+    _func_parameters: Mapping[str, inspect.Parameter]
+    _func_hints: dict[str, Any]
+    _func_name: str
 
     usage_str: str = "%(prog)s [-h] [config_file ...] <configuration options to overwrite>"
 
@@ -137,35 +152,54 @@ class RunContext:
         config_cls: type[ConfigClass] | None = None,
     ) -> None:
         self.settings = settings
-        self.set_function(func)
-        self.set_config_cls(config_cls)
-        self.set_description(description)
-        self.construct_argument_parser()
 
-    def set_description(self, description: str | None = None) -> None:
-        if description is None:
-            if self.func.__doc__ is not None:
-                self.description = parse_docstring(self.func.__doc__).short_description
-            else:
-                self.description = self.func_name
+        # Function-derived state is fixed at construction.
+        self._func = func
+        self._func_parameters = inspect.signature(func).parameters
+        self._func_hints, func_failures = resolve_type_annotations(func)
+        self._func_name = getattr(func, "__name__", "unnamed-function")
 
-        else:
-            self.description = description
+        config_param = settings.param_name_config
+        if config_param not in self.func_parameters:
+            msg = f"Callable must accept config argument (as `{config_param}`)."
+            raise TypeError(msg)
+        if config_param in func_failures:
+            raise _unresolved_parameter_error(config_param, func_failures[config_param])
 
-    def set_config_cls(self, config_cls: type["DataclassInstance"] | None = None) -> None:
-        # derive configuration class
-        if config_cls is None:
-            config_cls = self.func_hints.get(self.settings.param_name_config)
+        output_dir_param = settings.param_name_output_dir
+        if not settings.config_only and output_dir_param in func_failures:
+            raise _unresolved_parameter_error(output_dir_param, func_failures[output_dir_param])
 
-        if not dataclasses.is_dataclass(config_cls):
+        # Derive the configuration class.
+        derived_cls: type[DataclassInstance] | None = config_cls
+        if derived_cls is None:
+            derived_cls = self.func_hints.get(config_param)
+        if not dataclasses.is_dataclass(derived_cls):
             msg = (
                 "Configuration class could not be derived: Either pass a configuration dataclass "
                 "via `config_cls` or annotate the configuration parameter "
-                f"`{self.settings.param_name_config}` with a dataclass (got: {config_cls!r})."
+                f"`{config_param}` with a dataclass (got: {derived_cls!r})."
             )
             raise TypeError(msg)
+        # Fail at setup in every mode: an unresolvable annotation would
+        # otherwise skip the origin and the injected value.
+        config_output_dir_type(derived_cls, settings.param_name_output_dir)
+        self.main_config_cls = derived_cls
 
-        self.main_config_cls = config_cls
+        if description is None:
+            description = (
+                parse_docstring(func.__doc__).short_description
+                if func.__doc__ is not None
+                else self.func_name
+            )
+        self.description = description
+
+        self.argument_parser = CordageArgumentParser(
+            self.settings,
+            description=self.description,
+            usage_str=self.usage_str,
+            config_cls=self.main_config_cls,
+        )
 
     @property
     def func(self) -> "Callable":
@@ -182,25 +216,6 @@ class RunContext:
     @property
     def func_name(self) -> str:
         return self._func_name
-
-    def set_function(self, func: "Callable") -> None:
-        self._func = func
-        self._func_parameters = inspect.signature(func).parameters
-        self._func_hints = resolve_type_annotations(func)
-        self._func_name = getattr(self.func, "__name__", "unnamed-function")
-
-        if self.settings.param_name_config not in self.func_parameters:
-            msg = f"Callable must accept config argument (as `{self.settings.param_name_config}`)."
-            raise TypeError(msg)
-
-    def construct_argument_parser(self) -> None:
-        """Construct an argparser for a given config class."""
-        parser = RunParser(
-            self.settings,
-            description=self.description,
-            usage_str=self.usage_str,
-        )
-        self.argument_parser = parser.build(self.main_config_cls)
 
     def parse_args(self, args: list[str] | None = None) -> "Experiment":
         """Parse the command line arguments.
@@ -223,9 +238,8 @@ class RunContext:
 
         # construct parser
         argument_data: dict = vars(self.argument_parser.parse_args(args))
-        argument_data = remove_missing_values(argument_data)
 
-        config_paths = argument_data.pop(".", None)
+        config_paths = argument_data.pop(CONFIG_FILES_KEY, None)
         sources = (
             load_config_sources(config_paths, settings=self.settings)
             if config_paths is not None

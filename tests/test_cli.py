@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -143,6 +144,25 @@ def test_bool_literal_uses_toggle_flags(settings, args, expected):
         assert config.flag is expected
 
     cordage.run(func, args, config_cls=BoolLiteralConfig, config_only=True, settings=settings)
+
+
+def test_unset_options_are_omitted_from_namespace(settings):
+    @dataclass
+    class BooleanConfig:
+        flag: bool = False
+
+    def func(config: BooleanConfig):
+        pass
+
+    parser = RunContext(func, settings=settings, config_cls=BooleanConfig).argument_parser
+
+    empty = vars(parser.parse_args([]))
+    assert "flag" not in empty
+    assert "." not in empty
+
+    assert vars(parser.parse_args(["--flag"]))["flag"] is True
+    assert vars(parser.parse_args(["--not-flag"]))["flag"] is False
+    assert vars(parser.parse_args(["config.json"]))["."] == [Path("config.json")]
 
 
 @pytest.mark.parametrize(

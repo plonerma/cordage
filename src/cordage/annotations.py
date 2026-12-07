@@ -9,7 +9,6 @@ warning) instead of an error.
 
 import json
 import re
-from collections.abc import Iterable
 from os import PathLike
 from pathlib import Path
 from typing import Any
@@ -81,17 +80,19 @@ class AnnotationsMixin:
 
     @property
     def explicit_tags(self) -> list:
-        if "tags" not in self.annotations:
-            self.annotations["tags"] = []
-        return self.annotations["tags"]
+        return self.annotations.get("tags", [])
 
-    def add_tag(self, *tags: Iterable) -> None:
-        for t in tags:
-            if t not in self.explicit_tags:
-                self.explicit_tags.append(t)
+    def add_tag(self, *tags: str) -> None:
+        explicit = self.annotations.setdefault("tags", [])
+        for tag in tags:
+            if tag not in explicit:
+                explicit.append(tag)
 
     def has_tag(self, *tags: str) -> bool:
-        return len(tags) == 0 or any(t in tags for t in self.tags)
+        if not tags:
+            return True
+        available = set(self.tags)
+        return any(tag in available for tag in tags)
 
     @property
     def comment(self) -> str:

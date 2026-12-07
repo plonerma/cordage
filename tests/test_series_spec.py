@@ -109,14 +109,6 @@ def test_validate_series_spec_rejects_scalar_spec():
         series_spec.validate_series_spec(42)
 
 
-def test_validate_series_config():
-    series_spec.validate_series_config({})
-    series_spec.validate_series_config({"series_skip": 2})
-    series_spec.validate_series_config({"series_trial": 2})
-    with pytest.raises(SeriesSpecError):
-        series_spec.validate_series_config({"series_skip": 2, "series_trial": 3})
-
-
 def test_normalize_series_spec_nests_dotted_keys():
     assert series_spec.normalize_series_spec([{"a.b": 1, "c": 2}]) == [{"a": {"b": 1}, "c": 2}]
     assert series_spec.normalize_series_spec({"a.b": [1, 2]}) == {"a.b": [1, 2]}

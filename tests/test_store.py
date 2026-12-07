@@ -155,7 +155,7 @@ def test_experiment_annotations_survive_run(settings):
     exp = cordage.run(func, args=[], settings=settings)
     exp.manifest.add_tag("my-tag")
     exp.manifest.comment = "hello #world"
-    exp.save_annotations()
+    exp.manifest.save_annotations()
 
     assert json.loads((exp.output_dir / "annotations.json").read_text())["tags"] == ["my-tag"]
 

@@ -2,11 +2,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from config_classes import NestedConfig
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage.utils.nested import get_nested_field, nest_items, set_nested_field
+from cordage.utils.nested import nest_items
 from cordage.utils.serialization import from_file, to_file
 
 
@@ -109,20 +108,6 @@ def test_nest_items_scalar_blocking_dotted_key_raises():
     """A scalar where a dotted key needs a mapping is an error."""
     with pytest.raises(cordage.exceptions.ConfigConflictError):
         nest_items([("alpha", 5), ("alpha.a", 1)])
-
-
-def test_nested_value_retrieval(settings):
-    def func(config: NestedConfig):
-        with pytest.warns(DeprecationWarning, match="get_nested_field"):
-            assert get_nested_field(config, "alpha.a") == 42
-
-        with pytest.warns(DeprecationWarning, match="set_nested_field"):
-            set_nested_field(config, "alpha.a", 123)
-
-        with pytest.warns(DeprecationWarning, match="get_nested_field"):
-            assert get_nested_field(config, "alpha.a") == 123
-
-    cordage.run(func, ["--alpha.a", "42", "--beta.a", "c_value"], settings=settings)
 
 
 def test_write_to_directory_raises_cordage_error(tmp_path):

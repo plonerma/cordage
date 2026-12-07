@@ -17,7 +17,7 @@ from typing import (
 )
 
 from cordage.exceptions import CordageError, ManifestLoadError
-from cordage.manifest import Manifest, load_manifest, manifest_path
+from cordage.manifest import Manifest, load_manifest
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -25,7 +25,6 @@ from cordage.series_spec import (
     iter_trial_updates,
     normalize_series_spec,
     num_trials,
-    validate_series_config,
     validate_series_spec,
     validate_trial_indices,
 )
@@ -33,7 +32,6 @@ from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
-from cordage.utils.serialization import from_dict
 
 try:
     import colorlog
@@ -114,20 +112,6 @@ class Experiment(Generic[ConfigClass]):
     def set_output_dir(self, path: Path) -> None:
         self.manifest.output_dir = path
 
-    @property
-    def manifest_path(self) -> Path:
-        return manifest_path(self.output_dir)
-
-    def save_manifest(self) -> None:
-        self.manifest.save_manifest()
-
-    def save_annotations(self) -> None:
-        self.manifest.save_annotations()
-
-    def save(self) -> None:
-        """Persist both halves of the record (manifest first)."""
-        self.manifest.save()
-
     def __repr__(self) -> str:
         if self.manifest.output_dir is not None:
             return f"{self.__class__.__name__} ({self.output_dir}, status: {self.status})"
@@ -172,7 +156,7 @@ class Experiment(Generic[ConfigClass]):
             self.manifest.provenance.check_overlaps(
                 error=self.settings.overlap_error, warn=self.warn_overlaps
             )
-            self.save()
+            self.manifest.save()
         except BaseException:
             self._teardown_logging()
             raise
@@ -185,7 +169,7 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.end_time = datetime.now(timezone.utc).astimezone()
         self.manifest.status = status
         try:
-            self.save()
+            self.manifest.save()
         finally:
             self._teardown_logging()
 
@@ -341,29 +325,6 @@ class Experiment(Generic[ConfigClass]):
             self.end(status=Status.FAILED)
             return False
 
-    def load_data(self) -> "Experiment":
-        """Synchronize to existing output directory."""
-        if self.manifest.output_dir is None:
-            msg = f"Cannot synchronize a {self.__class__.__name__} which has no `output_dir`."
-            raise RuntimeError(msg)
-
-        if self.manifest.output_dir.exists():
-            manifest = load_manifest(self.manifest.output_dir)
-
-            if not isinstance(self.manifest.configuration, dict):
-                manifest.configuration = from_dict(
-                    type(self.manifest.configuration), manifest.configuration
-                )
-
-            self.manifest = manifest
-        else:
-            logger.warning(
-                "Experiment directory (%s) not found. Cannot load the data.",
-                str(self.manifest.output_dir),
-            )
-
-        return self
-
 
 class Trial(Experiment[ConfigClass]):
     def __init__(
@@ -432,7 +393,6 @@ class Series(Experiment[ConfigClass]):
                 **kw,
             )
 
-        validate_series_config(self.manifest.configuration)
         validate_series_spec(self.series_spec)
         self.make_all_trials()
 
@@ -451,15 +411,6 @@ class Series(Experiment[ConfigClass]):
     @property
     def series_spec(self) -> SeriesSpec:
         return self.manifest.configuration["series_spec"]
-
-    @property
-    def series_skip(self) -> int:
-        skip: int | None = self.manifest.configuration.get("series_skip", None)
-
-        if skip is None:
-            return 0
-        else:
-            return skip
 
     @property
     def is_singular(self) -> bool:
@@ -486,11 +437,8 @@ class Series(Experiment[ConfigClass]):
             trial.manifest.output_dir = path / sub_dir
 
     def __enter__(self) -> "Series":
-        for i, trial in enumerate(self.trials, start=1):
-            if i <= self.series_skip:
-                trial.manifest.status = Status.SKIPPED
-            else:
-                trial.manifest.status = Status.PENDING
+        for trial in self.trials:
+            trial.manifest.status = Status.PENDING
 
         if not self.is_singular:
             super().__enter__()
@@ -600,8 +548,6 @@ class Series(Experiment[ConfigClass]):
         return effective_indices(entries, len(self))
 
     def get_all_trials(self, *, include_skipped: bool = False) -> Iterator[Trial[ConfigClass]]:
-        assert self.trials is not None
-
         if not self.is_singular:
             for i in self.get_effective_indices(include_skipped=include_skipped):
                 yield self.trials[i - 1]

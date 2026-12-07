@@ -7,6 +7,7 @@ from config_classes import SimpleConfig
 
 import cordage
 from cordage import Series, Trial
+from cordage.manifest import manifest_path
 from cordage.runner import RunContext
 
 
@@ -21,12 +22,12 @@ def test_timing(settings):
     assert trial.manifest.duration.total_seconds() > 0.9
     assert trial.manifest.status == "complete"
 
-    manifest_path = trial.output_dir / "cordage.json"
+    expected_path = trial.output_dir / "cordage.json"
 
-    assert trial.manifest_path == manifest_path
-    assert manifest_path.exists()
+    assert manifest_path(trial.output_dir) == expected_path
+    assert expected_path.exists()
 
-    manifest = cordage.load(manifest_path)
+    manifest = cordage.load(expected_path)
 
     assert manifest.duration.total_seconds() < 1.1
     assert manifest.duration.total_seconds() > 0.9

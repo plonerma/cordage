@@ -65,6 +65,27 @@ def test_series_status_and_tag_filtering(settings, resources_path):
     assert len(cordage.scan(settings.base_output_dir)) == 1
 
 
+def test_tag_helpers_do_not_mutate_annotations_on_read():
+    manifest = cordage.Manifest(
+        function="f",
+        settings=cordage.Settings(),
+        configuration={},
+        annotations={"comment": "hi #world"},
+    )
+
+    assert manifest.explicit_tags == []
+    assert set(manifest.tags) == {"world"}
+    assert manifest.has_tag("world")
+    assert manifest.has_tag()
+    assert not manifest.has_tag("other")
+    assert "tags" not in manifest.annotations
+
+    manifest.add_tag("first", "first", "second")
+    assert manifest.annotations["tags"] == ["first", "second"]
+    assert manifest.has_tag("first", "missing")
+    assert not manifest.has_tag("missing")
+
+
 def test_annotation_comment(settings):
     test_comment = "Some string"
 
