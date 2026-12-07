@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from docstring_parser import parse as parse_docstring
 
-from cordage.cli import CordageArgumentParser, remove_missing_values
+from cordage.cli import CordageArgumentParser
 from cordage.config_resolution import (
     ConfigSource,
     MergedConfig,
@@ -238,7 +238,6 @@ class RunContext:
 
         # construct parser
         argument_data: dict = vars(self.argument_parser.parse_args(args))
-        argument_data = remove_missing_values(argument_data)
 
         config_paths = argument_data.pop(".", None)
         sources = (

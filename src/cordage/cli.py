@@ -7,8 +7,7 @@ configuration dataclass.
 """
 
 import dataclasses
-from argparse import ArgumentParser
-from collections.abc import Mapping
+from argparse import SUPPRESS, ArgumentParser
 from enum import Enum
 from itertools import chain
 from pathlib import Path
@@ -26,13 +25,6 @@ from cordage.utils.type_resolution import resolve_type_annotations
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-
-class MissingType:
-    def __repr__(self) -> str:
-        return "<MISSING>"
-
-
-MISSING = MissingType()
 
 SUPPORTED_PRIMITIVES = (int, bool, str, float, Path)
 
@@ -79,7 +71,7 @@ class CordageArgumentParser(ArgumentParser):
             nargs="*",
             help="Top-level config files to load (optional); later files override earlier ones.",
             type=Path,
-            default=MISSING,
+            default=SUPPRESS,
         )
 
         if not self.settings.config_only:
@@ -87,7 +79,7 @@ class CordageArgumentParser(ArgumentParser):
                 "--trial-index",
                 type=match_trial_range,
                 help="Execute only the specified trials (e.g. '1, 3-5, -2, 8-').",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings._trial_indices_key,
                 metavar="[N|N-M,...]",
             )
@@ -96,7 +88,7 @@ class CordageArgumentParser(ArgumentParser):
                 "--cordage-comment",
                 type=str,
                 help="Add a comment to the annotation of this series.",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings._experiment_comment_key,
                 metavar="COMMENT",
             )
@@ -105,7 +97,7 @@ class CordageArgumentParser(ArgumentParser):
                 "--output_dir",
                 type=Path,
                 help="Path to use as the output directory.",
-                default=MISSING,
+                default=SUPPRESS,
                 dest=self.settings.param_name_output_dir,
                 metavar="PATH",
             )
@@ -126,7 +118,7 @@ class CordageArgumentParser(ArgumentParser):
             self.config_group.add_argument(
                 f"--{arg_name}",
                 action="store_true",
-                default=MISSING,
+                default=SUPPRESS,
                 help=help + " (set the value to True)",
             )
 
@@ -134,7 +126,7 @@ class CordageArgumentParser(ArgumentParser):
                 f"--not-{arg_name}",
                 dest=arg_name,
                 action="store_false",
-                default=MISSING,
+                default=SUPPRESS,
                 help=help + " (set the value to False)",
             )
             return
@@ -145,7 +137,7 @@ class CordageArgumentParser(ArgumentParser):
                 msg = f"Cannot build CLI options for non-class dataclass annotation: {arg_type!r}"
                 raise TypeError(msg)
             self.config_group.add_argument(
-                f"--{arg_name}", type=Path, default=MISSING, help=help, metavar="PATH"
+                f"--{arg_name}", type=Path, default=SUPPRESS, help=help, metavar="PATH"
             )
             return self.add_config_field_options(arg_type, prefix=arg_name, visited=visited)
 
@@ -171,7 +163,7 @@ class CordageArgumentParser(ArgumentParser):
                 f"--{arg_name}",
                 type=literal_arg_type,
                 choices=choices,
-                default=MISSING,
+                default=SUPPRESS,
                 help=help,
             )
             return
@@ -199,7 +191,7 @@ class CordageArgumentParser(ArgumentParser):
 
         elif arg_type in SUPPORTED_PRIMITIVES:
             self.config_group.add_argument(
-                f"--{arg_name}", type=arg_type, default=MISSING, help=help
+                f"--{arg_name}", type=arg_type, default=SUPPRESS, help=help
             )
             return
 
@@ -215,7 +207,7 @@ class CordageArgumentParser(ArgumentParser):
             self.config_group.add_argument(
                 f"--{arg_name}",
                 type=enum_from_string,
-                default=MISSING,
+                default=SUPPRESS,
                 help=help,
                 choices=list(arg_type),
             )
@@ -298,7 +290,3 @@ class CordageArgumentParser(ArgumentParser):
                 help=help_text,
                 visited=visited,
             )
-
-
-def remove_missing_values(data: Mapping) -> dict[str, Any]:
-    return {k: v for k, v in data.items() if v is not MISSING}
