@@ -9,6 +9,7 @@ from config_classes import SimpleConfig
 import cordage
 from cordage import Series
 from cordage.exceptions import SeriesSpecError
+from cordage.series_spec import effective_indices
 from cordage.trial_index import match_trial_range, match_trial_range_entry
 
 
@@ -134,6 +135,7 @@ def test_partial_series_execution(settings, resources_path, expected_trials, arg
         ("-5-8", False),
         ("a-b", False),
         ("3-4-5", False),
+        ("", False),
     ],
 )
 def test_trial_range_entry_matching(text, match):
@@ -162,6 +164,12 @@ def test_trial_range_matching(text, match):
 
     else:
         assert match_trial_range(text) == match
+
+
+def test_multiple_overlapping_ranges_are_deduplicated():
+    entries = match_trial_range("1-5,3-7")
+    assert entries == [(1, 5), (3, 7)]
+    assert effective_indices(entries, 10) == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_out_of_range_trial_index_raises(settings, resources_path):
