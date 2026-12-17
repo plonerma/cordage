@@ -120,10 +120,6 @@ def test_nodes_compare_structurally():
     assert ProvenanceNode.value() != ProvenanceNode.value(default=UNCAPTURED)
 
 
-def test_legacy_default_unknown_origin_still_constructs():
-    assert Origin(kind="default-unknown").kind == "default-unknown"
-
-
 def test_get_navigates_mapping_and_sequence_nodes():
     leaf = ProvenanceNode.value(origins=(Origin(kind="cli"),))
     tree = ProvenanceNode.mapping(
@@ -195,34 +191,6 @@ def test_clear_subtree_keeps_own_origins_and_default():
     assert tree.elements == []
     assert tree.origins == (Origin(kind="cli"),)
     assert tree.default == Captured("x")
-
-
-def test_prune_removes_mapping_child_and_sequence_element():
-    value = ProvenanceNode.value()
-    tree = ProvenanceNode.mapping(
-        children={
-            "a": value,
-            "items": ProvenanceNode.sequence(elements=[value, value]),
-        }
-    )
-    tree.prune(("a",))
-    tree.prune(("items", 0))
-    assert "a" not in tree.children
-    assert "items" in tree.children
-    assert tree.children["items"].elements == [None, value]
-
-
-def test_prune_absent_path_is_noop():
-    tree = ProvenanceNode.mapping(children={"a": ProvenanceNode.value()})
-    tree.prune(("missing",))
-    tree.prune(("a", "b"))
-    assert tree.get(("a",)) is not None
-
-
-def test_prune_root_is_rejected():
-    tree = ProvenanceNode.value()
-    with pytest.raises(InvalidValueError, match="root"):
-        tree.prune(())
 
 
 def test_copy_is_structurally_equal_but_independent():
@@ -430,7 +398,7 @@ def test_assign_default_is_blocked_by_present_scalar():
     assert tree.assign_default(("a", "b"), 2) is False
 
 
-@pytest.mark.parametrize("kind", ["default", "default-unknown"])
+@pytest.mark.parametrize("kind", ["default"])
 def test_assign_source_rejects_default_origins(kind):
     tree = ProvenanceNode.mapping()
     origin = Origin(kind=kind)
