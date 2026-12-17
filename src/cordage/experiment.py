@@ -527,7 +527,7 @@ class Series(Experiment[ConfigClass]):
             self.trials = []
 
             for i, trial_update in enumerate(self.get_trial_updates(), start=1):
-                updates = list(flattened_items(trial_update, sep=None))
+                updates = list(flattened_items(trial_update))
                 trial = self.make_trial(
                     configuration=deepcopy(self.base_config),
                     additional_info={"trial_index": i},
