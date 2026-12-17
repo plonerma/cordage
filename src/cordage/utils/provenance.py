@@ -1,9 +1,9 @@
 """Records where config field values came from."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeAlias
 
 from cordage.exceptions import ConfigConflictError
 from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
@@ -50,6 +50,105 @@ class ProvenanceEntry:
             return None
         return next(
             (o for o in reversed(self.origins[:-1]) if o.kind != "series"),
+            None,
+        )
+
+
+NodeKind = Literal["mapping", "sequence", "value"]
+
+
+@dataclass(frozen=True)
+class Captured:
+    """A default value that could be captured at resolution time."""
+
+    value: Any
+
+
+@dataclass(frozen=True)
+class Uncaptured:
+    """Marker for a default whose value cannot be captured."""
+
+
+UNCAPTURED = Uncaptured()
+
+DefaultContribution: TypeAlias = Captured | Uncaptured | None
+
+
+@dataclass
+class ProvenanceNode:
+    """One node of the provenance tree.
+
+    Mapping nodes hold children by string key; sequence nodes hold a
+    dense list of child nodes with None for absent positions. Value
+    nodes hold neither. A node keeps its own origins alongside its
+    children.
+    """
+
+    kind: NodeKind
+    origins: tuple[Origin, ...] = ()
+    children: dict[str, "ProvenanceNode"] = field(default_factory=dict)
+    elements: list["ProvenanceNode | None"] = field(default_factory=list)
+    default: DefaultContribution = None
+
+    @classmethod
+    def mapping(
+        cls,
+        *,
+        origins: tuple[Origin, ...] = (),
+        children: Mapping[str, "ProvenanceNode"] | None = None,
+        default: DefaultContribution = None,
+    ) -> "ProvenanceNode":
+        """Build a mapping node with string-keyed children."""
+        return cls(
+            kind="mapping",
+            origins=origins,
+            children=dict(children) if children is not None else {},
+            default=default,
+        )
+
+    @classmethod
+    def sequence(
+        cls,
+        *,
+        origins: tuple[Origin, ...] = (),
+        elements: Collection["ProvenanceNode | None"] | None = None,
+        default: DefaultContribution = None,
+    ) -> "ProvenanceNode":
+        """Build a sequence node with positional children."""
+        return cls(
+            kind="sequence",
+            origins=origins,
+            elements=list(elements) if elements is not None else [],
+            default=default,
+        )
+
+    @classmethod
+    def value(
+        cls,
+        *,
+        origins: tuple[Origin, ...] = (),
+        default: DefaultContribution = None,
+    ) -> "ProvenanceNode":
+        """Build a value node (a scalar or an unordered container)."""
+        return cls(kind="value", origins=origins, default=default)
+
+    @property
+    def winner(self) -> Origin | None:
+        """The most recently supplied origin, if any."""
+        return self.origins[-1] if self.origins else None
+
+    @property
+    def is_overlap(self) -> bool:
+        """Whether the node was supplied by more than one source."""
+        return len(self.origins) > 1
+
+    def source_overwritten_by_series(self) -> Origin | None:
+        """Return the source replaced by a series override."""
+        winner = self.winner
+        if winner is None or winner.kind != "series":
+            return None
+        return next(
+            (origin for origin in reversed(self.origins[:-1]) if origin.kind != "series"),
             None,
         )
 
