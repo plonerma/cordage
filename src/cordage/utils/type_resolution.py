@@ -35,17 +35,22 @@ def config_output_dir_type(
     raise TypeError(msg)
 
 
+def _is_initvar(annotation: Any) -> bool:
+    """Check the annotation object, not a substring of its repr."""
+    return (
+        annotation is dataclasses.InitVar
+        or isinstance(annotation, dataclasses.InitVar)
+        or typing.get_origin(annotation) is dataclasses.InitVar
+    )
+
+
 def _raw_annotations(owner: Any) -> dict[str, Any]:
     if dataclasses.is_dataclass(owner):
         raw = {f.name: f.type for f in dataclasses.fields(owner)}
-        # fields() omits InitVars; include them for resolution.
+        # fields() omits ClassVars and InitVars; keep their annotations
+        # for classification after resolution.
         for name, annotation in getattr(owner, "__annotations__", {}).items():
-            if name in raw or "ClassVar" in str(annotation):
-                continue
-            if typing.get_origin(annotation) is dataclasses.InitVar or "InitVar" in str(
-                annotation
-            ):
-                raw[name] = annotation
+            raw.setdefault(name, annotation)
         return raw
     else:
         return dict(getattr(owner, "__annotations__", {}))
@@ -68,6 +73,9 @@ def resolve_type_annotations(
     globalns = dict(vars(module)) if module is not None else {}
     localns = {owner.__name__: owner} if isinstance(owner, type) else {}
     raw = _raw_annotations(owner)
+    field_names = (
+        {f.name for f in dataclasses.fields(owner)} if dataclasses.is_dataclass(owner) else None
+    )
 
     def resolve(fields: dict[str, Any]) -> dict[str, Any]:
         dummy = type("_AnnotationDummy", (), {"__annotations__": fields})
@@ -75,8 +83,13 @@ def resolve_type_annotations(
             dummy, globalns=globalns, localns=localns, include_extras=include_extras
         )
 
+    def keep(name: str, annotation: Any) -> bool:
+        # Non-fields are ClassVars or InitVars; keep only InitVars.
+        return field_names is None or name in field_names or _is_initvar(annotation)
+
     try:
-        return resolve(raw), {}
+        resolved = resolve(raw)
+        return {name: a for name, a in resolved.items() if keep(name, a)}, {}
     except _RESOLUTION_ERRORS:
         # partial resolution failure: resolve only what can be resolved
         hints: dict[str, Any] = {}
@@ -84,8 +97,11 @@ def resolve_type_annotations(
 
         for name, annotation in raw.items():
             try:
-                hints[name] = resolve({name: annotation})[name]
+                hint = resolve({name: annotation})[name]
             except _RESOLUTION_ERRORS as error:
                 failures[name] = UnresolvedAnnotation(annotation, error)
+            else:
+                if keep(name, hint):
+                    hints[name] = hint
 
         return hints, failures
