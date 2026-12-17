@@ -1,11 +1,11 @@
 """Records where config field values came from."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
-from cordage.exceptions import ConfigConflictError
+from cordage.exceptions import ConfigConflictError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
 
@@ -150,6 +150,79 @@ class ProvenanceNode:
         return next(
             (origin for origin in reversed(self.origins[:-1]) if origin.kind != "series"),
             None,
+        )
+
+    def _child(self, token: str | int) -> "ProvenanceNode | None":
+        """Return the child at one path token, or None when absent."""
+        if isinstance(token, str):
+            return self.children.get(token) if self.kind == "mapping" else None
+        if self.kind != "sequence" or token < 0 or token >= len(self.elements):
+            return None
+        return self.elements[token]
+
+    def get(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
+        """Navigate to an explicit node; return None when absent."""
+        node: ProvenanceNode | None = self
+        for token in ConfigFieldPath(path):
+            if node is None:
+                return None
+            node = node._child(token)
+        return node
+
+    def __getitem__(self, path: ConfigFieldPathLike) -> "ProvenanceNode":
+        """Navigate to an explicit node; raise KeyError when absent."""
+        node = self.get(path)
+        if node is None:
+            msg = f"No provenance node at {ConfigFieldPath(path).format()!r}."
+            raise KeyError(msg)
+        return node
+
+    def nodes(self) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
+        """Yield (path, node) pairs, root first."""
+        return self._walk(ConfigFieldPath(()))
+
+    def _walk(self, path: ConfigFieldPath) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
+        yield path, self
+        for key in sorted(self.children):
+            yield from self.children[key]._walk(ConfigFieldPath((*path, key)))
+        for index, element in enumerate(self.elements):
+            if element is not None:
+                yield from element._walk(ConfigFieldPath((*path, index)))
+
+    def clear_subtree(self) -> None:
+        """Drop descendants, keeping this node's origins and default."""
+        self.children.clear()
+        self.elements.clear()
+
+    def prune(self, path: ConfigFieldPathLike) -> None:
+        """Remove the node at path; absent paths are ignored."""
+        tokens = ConfigFieldPath(path)
+        if not tokens:
+            msg = "Cannot prune the provenance tree root."
+            raise InvalidValueError(msg)
+        parent = self.get(tokens[:-1])
+        if parent is None:
+            return
+        token = tokens[-1]
+        if isinstance(token, str) and parent.kind == "mapping":
+            parent.children.pop(token, None)
+        elif (
+            isinstance(token, int)
+            and parent.kind == "sequence"
+            and 0 <= token < len(parent.elements)
+        ):
+            parent.elements[token] = None
+
+    def copy(self) -> "ProvenanceNode":
+        """Return a deep copy; default payloads are shared."""
+        return ProvenanceNode(
+            kind=self.kind,
+            origins=self.origins,
+            children={key: child.copy() for key, child in self.children.items()},
+            elements=[
+                element.copy() if element is not None else None for element in self.elements
+            ],
+            default=self.default,
         )
 
 

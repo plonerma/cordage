@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from cordage.exceptions import InvalidValueError
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.provenance import (
     UNCAPTURED,
     Captured,
@@ -120,3 +122,115 @@ def test_nodes_compare_structurally():
 
 def test_legacy_default_unknown_origin_still_constructs():
     assert Origin(kind="default-unknown").kind == "default-unknown"
+
+
+def test_get_navigates_mapping_and_sequence_nodes():
+    leaf = ProvenanceNode.value(origins=(Origin(kind="cli"),))
+    tree = ProvenanceNode.mapping(
+        children={
+            "items": ProvenanceNode.sequence(elements=[leaf, None]),
+            "inner": ProvenanceNode.mapping(children={"x": leaf}),
+        }
+    )
+    assert tree.get(("inner", "x")) is leaf
+    assert tree[("items", 0)] is leaf
+    assert tree[()] is tree
+
+
+def test_get_returns_none_for_absent_or_invalid_paths():
+    tree = ProvenanceNode.mapping(
+        children={"items": ProvenanceNode.sequence(elements=[ProvenanceNode.value()])}
+    )
+    assert tree.get(("missing",)) is None
+    assert tree.get(("items", 1)) is None
+    assert tree.get(("items", -1)) is None
+    assert tree.get(("items", "x")) is None
+    assert tree.get(("missing", "deeper")) is None
+
+
+def test_getitem_raises_key_error_when_absent():
+    tree = ProvenanceNode.mapping()
+    with pytest.raises(KeyError, match="missing"):
+        tree[("missing",)]
+
+
+def test_present_none_value_blocks_navigation():
+    scalar = ProvenanceNode.value(origins=(Origin(kind="cli"),))
+    tree = ProvenanceNode.mapping(children={"a": scalar})
+    assert tree.get(("a",)) is scalar
+    assert tree.get(("a", "b")) is None
+
+
+def test_nodes_traversal_is_deterministic_and_skips_absent_elements():
+    first = ProvenanceNode.value()
+    second = ProvenanceNode.value()
+    tree = ProvenanceNode.mapping(
+        children={
+            "b": ProvenanceNode.value(),
+            "items": ProvenanceNode.sequence(elements=[first, None, second]),
+            "a": ProvenanceNode.mapping(children={"x": ProvenanceNode.value()}),
+        }
+    )
+    paths = [path for path, _ in tree.nodes()]
+    assert paths == [
+        ConfigFieldPath(()),
+        ConfigFieldPath(("a",)),
+        ConfigFieldPath(("a", "x")),
+        ConfigFieldPath(("b",)),
+        ConfigFieldPath(("items",)),
+        ConfigFieldPath(("items", 0)),
+        ConfigFieldPath(("items", 2)),
+    ]
+    assert all(node is not None for _, node in tree.nodes())
+
+
+def test_clear_subtree_keeps_own_origins_and_default():
+    tree = ProvenanceNode.mapping(
+        origins=(Origin(kind="cli"),),
+        children={"a": ProvenanceNode.value()},
+        default=Captured("x"),
+    )
+    tree.clear_subtree()
+    assert tree.children == {}
+    assert tree.elements == []
+    assert tree.origins == (Origin(kind="cli"),)
+    assert tree.default == Captured("x")
+
+
+def test_prune_removes_mapping_child_and_sequence_element():
+    value = ProvenanceNode.value()
+    tree = ProvenanceNode.mapping(
+        children={
+            "a": value,
+            "items": ProvenanceNode.sequence(elements=[value, value]),
+        }
+    )
+    tree.prune(("a",))
+    tree.prune(("items", 0))
+    assert "a" not in tree.children
+    assert "items" in tree.children
+    assert tree.children["items"].elements == [None, value]
+
+
+def test_prune_absent_path_is_noop():
+    tree = ProvenanceNode.mapping(children={"a": ProvenanceNode.value()})
+    tree.prune(("missing",))
+    tree.prune(("a", "b"))
+    assert tree.get(("a",)) is not None
+
+
+def test_prune_root_is_rejected():
+    tree = ProvenanceNode.value()
+    with pytest.raises(InvalidValueError, match="root"):
+        tree.prune(())
+
+
+def test_copy_is_structurally_equal_but_independent():
+    tree = ProvenanceNode.mapping(
+        origins=(Origin(kind="cli"),),
+        children={"a": ProvenanceNode.mapping(children={"b": ProvenanceNode.value()})},
+    )
+    duplicate = tree.copy()
+    assert duplicate == tree
+    duplicate.children["a"].children["b"].origins = (Origin(kind="api"),)
+    assert tree.children["a"].children["b"].origins == ()
