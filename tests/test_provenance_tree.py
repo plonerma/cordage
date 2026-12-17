@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cordage.exceptions import InvalidValueError
+from cordage.exceptions import ConfigConflictError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.provenance import (
     UNCAPTURED,
@@ -234,3 +234,133 @@ def test_copy_is_structurally_equal_but_independent():
     assert duplicate == tree
     duplicate.children["a"].children["b"].origins = (Origin(kind="api"),)
     assert tree.children["a"].children["b"].origins == ()
+
+
+def test_assign_source_records_origin_at_leaf():
+    origin = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("inner", "x"), 1, origin)
+    assert tree[("inner", "x")].kind == "value"
+    assert tree[("inner", "x")].origins == (origin,)
+    assert tree[("inner",)].origins == ()
+
+
+def test_assign_source_non_empty_mapping_merges_leaves():
+    origin = Origin(kind="file", source=Path("a.json"))
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("inner",), {"x": 1, "nested": {"y": 2}}, origin)
+    assert tree[("inner",)].kind == "mapping"
+    assert tree[("inner",)].origins == ()
+    assert tree[("inner", "x")].origins == (origin,)
+    assert tree[("inner", "nested", "y")].origins == (origin,)
+
+
+def test_empty_mapping_keeps_origin_after_later_children():
+    first = Origin(kind="file", source=Path("a.json"))
+    second = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("m",), 1, first)
+    tree.assign_source(("m",), {}, second)
+    assert tree[("m",)].origins == (first, second)
+    assert tree[("m",)].is_overlap
+    tree.assign_source(("m", "a"), 2, second)
+    assert tree[("m",)].origins == (first, second)
+    assert tree[("m", "a")].origins == (second,)
+
+
+def test_whole_sequence_assignment_origin_on_container_only():
+    origin = Origin(kind="file", source=Path("a.json"))
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("items",), [{"x": 1}, 2], origin)
+    container = tree[("items",)]
+    assert container.kind == "sequence"
+    assert container.origins == (origin,)
+    assert tree[("items", 0)].origins == ()
+    assert tree[("items", 0, "x")].origins == ()
+    assert tree[("items", 1)].origins == ()
+
+
+def test_tuple_assignment_builds_sequence():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("pair",), (1, 2), Origin(kind="cli"))
+    assert tree[("pair",)].kind == "sequence"
+    assert len(tree[("pair",)].elements) == 2
+
+
+def test_whole_assignment_prunes_subtree_and_default():
+    first = Origin(kind="file", source=Path("a.json"))
+    second = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("m",), [1, 2], first)
+    tree[("m",)].default = Captured("old")
+    tree.assign_source(("m",), 5, second)
+    node = tree[("m",)]
+    assert node.kind == "value"
+    assert node.origins == (first, second)
+    assert node.children == {}
+    assert node.default is None
+
+
+def test_container_replacement_prunes_element_override():
+    file = Origin(kind="file", source=Path("a.json"))
+    cli = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.apply_source([(("items",), [1, 2])], file)
+    tree.apply_source([(("items", 0), 9)], cli)
+    assert tree[("items", 0)].origins == (cli,)
+    tree.apply_source([(("items",), [3, 4])], cli)
+    assert tree[("items",)].origins == (file, cli)
+    assert tree[("items", 0)].origins == ()
+
+
+def test_cross_source_element_override_keeps_container_origin():
+    file = Origin(kind="file", source=Path("a.json"))
+    cli = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.apply_source([(("items",), [1, 2])], file)
+    tree.apply_source([(("items", 0), 9)], cli)
+    assert tree[("items",)].origins == (file,)
+    assert tree[("items", 0)].origins == (cli,)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [("missing", 0), ("items", 2), ("items", -1)],
+)
+def test_invalid_indexed_targets_raise(path):
+    tree = ProvenanceNode.mapping()
+    tree.apply_source([(("items",), [1, 2])], Origin(kind="cli"))
+    with pytest.raises(ConfigConflictError):
+        tree.assign_source(path, 5, Origin(kind="api"))
+
+
+def test_scalar_and_set_targets_reject_indexing():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("a",), 1, Origin(kind="cli"))
+    tree.assign_source(("b",), {1, 2}, Origin(kind="cli"))
+    for path in (("a", 0), ("b", 0)):
+        with pytest.raises(ConfigConflictError):
+            tree.assign_source(path, 5, Origin(kind="api"))
+
+
+def test_apply_source_rejects_mixed_container_and_element_paths():
+    tree = ProvenanceNode.mapping()
+    origin = Origin(kind="cli")
+    with pytest.raises(ConfigConflictError, match="conflict"):
+        tree.apply_source([(("items",), [1, 2]), (("items", 0), 9)], origin)
+    with pytest.raises(ConfigConflictError):
+        tree.apply_source([(("a",), 1), (("a",), 2)], origin)
+
+
+def test_present_none_is_a_value_and_blocks_deeper_paths():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("a",), None, Origin(kind="cli"))
+    assert tree[("a",)].kind == "value"
+    with pytest.raises(ConfigConflictError):
+        tree.assign_source(("a", "b"), 1, Origin(kind="api"))
+
+
+def test_non_string_mapping_keys_are_skipped_in_skeleton():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("m",), {1: "a", "b": 2}, Origin(kind="cli"))
+    assert set(tree[("m",)].children) == {"b"}

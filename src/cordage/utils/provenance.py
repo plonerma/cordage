@@ -1,6 +1,6 @@
 """Records where config field values came from."""
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
@@ -224,6 +224,126 @@ class ProvenanceNode:
             ],
             default=self.default,
         )
+
+    @staticmethod
+    def _skeleton(value: Any) -> "ProvenanceNode":
+        """Build a node shape without origins for a supplied value."""
+        if isinstance(value, Mapping):
+            children = {
+                key: ProvenanceNode._skeleton(item)
+                for key, item in value.items()
+                if isinstance(key, str)
+            }
+            return ProvenanceNode.mapping(children=children)
+        if isinstance(value, (list, tuple)):
+            elements = [ProvenanceNode._skeleton(item) for item in value]
+            return ProvenanceNode.sequence(elements=elements)
+        return ProvenanceNode.value()
+
+    def assign_source(
+        self,
+        path: ConfigFieldPathLike,
+        value: Any,
+        origin: Origin,
+    ) -> None:
+        """Apply one structural path update from a source."""
+        tokens = ConfigFieldPath(path)
+        if not tokens:
+            msg = "Cannot assign the provenance tree root."
+            raise InvalidValueError(msg)
+        node = self
+        for token in tokens[:-1]:
+            if isinstance(token, str):
+                if node.kind != "mapping":
+                    msg = f"Cannot navigate {token!r} on a {node.kind} provenance node."
+                    raise ConfigConflictError(msg)
+                child = node.children.get(token)
+                if child is None:
+                    child = ProvenanceNode.mapping()
+                    node.children[token] = child
+                node = child
+            else:
+                if node.kind != "sequence" or token < 0 or token >= len(node.elements):
+                    msg = f"Invalid sequence index {token} in a provenance path."
+                    raise ConfigConflictError(msg)
+                child = node.elements[token]
+                if child is None:
+                    msg = f"Sequence index {token} has no node."
+                    raise ConfigConflictError(msg)
+                node = child
+        self._assign_value(node, tokens[-1], value, origin)
+
+    def _assign_value(
+        self,
+        node: "ProvenanceNode",
+        token: str | int,
+        value: Any,
+        origin: Origin,
+    ) -> None:
+        """Assign a value at one path token."""
+        if isinstance(token, str):
+            if node.kind != "mapping":
+                msg = f"Cannot assign mapping key {token!r} on a {node.kind} node."
+                raise ConfigConflictError(msg)
+            child = node.children.get(token)
+            if child is None:
+                child = ProvenanceNode.mapping()
+                node.children[token] = child
+            self._assign_whole(child, value, origin)
+            return
+        if node.kind != "sequence" or token < 0 or token >= len(node.elements):
+            msg = f"Invalid sequence index {token} in a provenance path."
+            raise ConfigConflictError(msg)
+        element = node.elements[token]
+        if element is None:
+            msg = f"Sequence index {token} has no node."
+            raise ConfigConflictError(msg)
+        self._assign_whole(element, value, origin)
+
+    def _assign_whole(
+        self,
+        node: "ProvenanceNode",
+        value: Any,
+        origin: Origin,
+    ) -> None:
+        """Merge or replace a whole value at an existing node."""
+        node.default = None
+        if isinstance(value, Mapping):
+            if node.kind != "mapping":
+                node.kind = "mapping"
+                node.elements.clear()
+            if value:
+                for key, item in value.items():
+                    if isinstance(key, str):
+                        self._assign_value(node, key, item, origin)
+                return
+        node.origins += (origin,)
+        node.clear_subtree()
+        if isinstance(value, Mapping):
+            node.kind = "mapping"
+        elif isinstance(value, (list, tuple)):
+            node.kind = "sequence"
+            node.elements = [ProvenanceNode._skeleton(item) for item in value]
+        else:
+            node.kind = "value"
+
+    def apply_source(
+        self,
+        updates: Iterable[tuple[ConfigFieldPathLike, Any]],
+        origin: Origin,
+    ) -> None:
+        """Apply one source's updates, rejecting overlapping paths."""
+        items = [(ConfigFieldPath(path), value) for path, value in updates]
+        for index, (path, _) in enumerate(items):
+            for other, _ in items[index + 1 :]:
+                if path == other or path[: len(other)] == other or other[: len(path)] == path:
+                    msg = (
+                        f"Config paths {path.format()!r} and {other.format()!r} "
+                        "conflict within one source."
+                    )
+                    raise ConfigConflictError(msg)
+        for path, value in items:
+            self.assign_source(path, value, origin)
 
 
 class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
