@@ -314,6 +314,12 @@ def test_scalar_and_set_targets_reject_indexing():
             tree.assign_source(path, 5, Origin(kind="api"))
 
 
+def test_apply_source_ignores_filtered_paths_before_conflict_check():
+    tree = ProvenanceNode.mapping()
+    tree.apply_source([(("skip",), 1), (("skip", "x"), 2)], Origin(kind="cli"), ignore=["skip"])
+    assert tree.children == {}
+
+
 def test_apply_source_rejects_mixed_container_and_element_paths():
     tree = ProvenanceNode.mapping()
     origin = Origin(kind="cli")

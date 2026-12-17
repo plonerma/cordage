@@ -236,6 +236,10 @@ class ProvenanceNode:
             raise InvalidValueError(msg)
         if tokens[0] in ignore:
             return
+        self._apply_update(tokens, value, origin)
+
+    def _apply_update(self, tokens: ConfigFieldPath, value: Any, origin: Origin) -> None:
+        """Assign one already-parsed structural update."""
         if origin.kind == "default":
             msg = "Default origins must be assigned with assign_default()."
             raise InvalidValueError(msg)
@@ -281,11 +285,11 @@ class ProvenanceNode:
         ignore: Collection[str] = (),
     ) -> None:
         """Apply one source's updates, rejecting overlapping paths."""
-        items = [
-            (ConfigFieldPath(path), value)
-            for path, value in updates
-            if ConfigFieldPath(path)[0] not in ignore
-        ]
+        items: list[tuple[ConfigFieldPath, Any]] = []
+        for path, value in updates:
+            tokens = ConfigFieldPath(path)
+            if tokens[0] not in ignore:
+                items.append((tokens, value))
         for index, (path, _) in enumerate(items):
             for other, _ in items[index + 1 :]:
                 if path == other or path[: len(other)] == other or other[: len(path)] == path:
@@ -294,8 +298,8 @@ class ProvenanceNode:
                         "conflict within one source."
                     )
                     raise ConfigConflictError(msg)
-        for path, value in items:
-            self.assign_source(path, value, origin, ignore=ignore)
+        for tokens, value in items:
+            self._apply_update(tokens, value, origin)
 
     def _default_target(self, tokens: ConfigFieldPath) -> "ProvenanceNode | None":
         """Navigate to a default node, creating mapping nodes."""
@@ -358,7 +362,7 @@ class ProvenanceNode:
             msg = "A provenance node must be an object."
             raise DecodingError(msg)
         kind = data.get("kind")
-        if kind not in ("mapping", "sequence", "value"):
+        if kind not in get_args(NodeKind):
             msg = f"Invalid provenance node kind: {kind!r}."
             raise DecodingError(msg)
         origins_data = data.get("origins", [])
@@ -387,16 +391,17 @@ class ProvenanceNode:
         default: DefaultContribution = None
         default_data = data.get("default")
         if default_data is not None:
-            if not isinstance(default_data, Mapping) or len(default_data) != 1:
+            if (
+                not isinstance(default_data, Mapping)
+                or len(default_data) != 1
+                or not ("captured" in default_data or default_data.get("uncaptured") is True)
+            ):
                 msg = f"Invalid provenance default payload: {default_data!r}."
                 raise DecodingError(msg)
             if "captured" in default_data:
                 default = Captured(default_data["captured"])
-            elif default_data.get("uncaptured") is True:
-                default = UNCAPTURED
             else:
-                msg = f"Invalid provenance default payload: {default_data!r}."
-                raise DecodingError(msg)
+                default = UNCAPTURED
         return cls(kind=kind, origins=origins, children=children, default=default)
 
     def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
