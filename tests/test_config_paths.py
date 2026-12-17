@@ -1,9 +1,9 @@
-"""Tests for the shared config field path parser and writer."""
+"""Tests for the config field path parser and writer."""
 
 import pytest
 
 from cordage.exceptions import CordageError, PathParseError
-from cordage.utils.field_path import ConfigFieldPath, format_field_path, parse_field_path
+from cordage.utils.field_path import ConfigFieldPath
 
 
 @pytest.mark.parametrize(
@@ -23,7 +23,7 @@ from cordage.utils.field_path import ConfigFieldPath, format_field_path, parse_f
     ],
 )
 def test_parse_path(text, path):
-    assert parse_field_path(text) == ConfigFieldPath(path)
+    assert ConfigFieldPath.parse(text) == ConfigFieldPath(path)
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def test_parse_path(text, path):
     ],
 )
 def test_format_path(path, text):
-    assert format_field_path(path) == text
+    assert ConfigFieldPath(path).format() == text
 
 
 @pytest.mark.parametrize(
@@ -65,14 +65,14 @@ def test_format_path(path, text):
 )
 def test_parse_path_rejects_malformed(text):
     with pytest.raises(PathParseError):
-        parse_field_path(text)
+        ConfigFieldPath.parse(text)
 
 
 def test_path_error_is_cordage_error():
     assert issubclass(PathParseError, CordageError)
 
 
-def test_config_field_path_str_uses_writer():
+def test_config_field_path_str_uses_format():
     path = ConfigFieldPath(("items", 0, "label"))
     assert str(path) == "items[0].label"
     assert repr(path) == "ConfigFieldPath('items[0].label')"
@@ -84,4 +84,4 @@ def test_parse_format_round_trip():
         ConfigFieldPath(("a.b", "x[y]", "a\\b", 7)),
     ]
     for path in paths:
-        assert parse_field_path(format_field_path(path)) == path
+        assert ConfigFieldPath.parse(path.format()) == path
