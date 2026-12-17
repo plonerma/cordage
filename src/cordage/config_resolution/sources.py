@@ -140,8 +140,7 @@ def load_config_sources(paths: Sequence[PathLike], *, settings: Settings) -> lis
     files = [(path, load_config(path)) for path in paths]
     validate_config_files(files, settings=settings)
     return [
-        ConfigSource.from_data(data, Origin(kind="file", source=Path(path)), settings=settings)
-        for path, data in files
+        ConfigSource.from_data(data, Origin.file(path), settings=settings) for path, data in files
     ]
 
 

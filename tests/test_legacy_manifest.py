@@ -73,6 +73,27 @@ class TestLegacyManifestShape:
         end = datetime.fromisoformat(manifest["end_time"])
         assert end >= start
 
+    def test_origin_records_use_a_details_object(self, settings):
+        """Pins the on-disk origin shape, including default origins."""
+
+        def func(config: SimpleConfig):
+            pass
+
+        _, manifest = _run(settings, func)
+
+        node = manifest["provenance"]["children"]["b"]
+        assert node["default"] == {"captured": "test"}
+        assert node["origins"] == [
+            {
+                "kind": "default",
+                "details": {
+                    "class": f"{SimpleConfig.__module__}.{SimpleConfig.__qualname__}",
+                    "field": "b",
+                    "mechanism": "literal",
+                },
+            }
+        ]
+
     def test_configuration_records_only_explicit_values(self, settings):
         """Current behavior: defaults are NOT recorded.
 

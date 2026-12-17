@@ -7,6 +7,7 @@ from config_classes import NestedConfig, SimpleConfig
 
 import cordage
 from cordage.utils.log import logger
+from cordage.utils.provenance import Origin
 
 
 @pytest.mark.timeout(1)
@@ -54,6 +55,8 @@ def test_defaults_and_provenance_round_trip(settings):
     assert loaded.config() == trial.manifest.config()
     assert loaded.resolved_complete is True
     assert loaded.skipped_fields() == []
+    assert loaded.provenance[("inner", "a")].origins == (Origin.default(Inner, "a", "literal"),)
+    assert loaded.provenance[("other",)].origins == (Origin.default(Config, "other", "literal"),)
 
     data = json.loads((trial.output_dir / "cordage.json").read_text())
     assert data["provenance"]["kind"] == "mapping"

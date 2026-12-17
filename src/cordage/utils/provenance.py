@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from os import PathLike, fspath
 from pathlib import Path
 from typing import Any, Literal, TypeAlias, get_args
 
@@ -11,6 +12,37 @@ from cordage.utils.log import logger
 from cordage.utils.serialization import to_dict as serialize_value
 
 OriginKind = Literal["default", "file", "cli", "api", "series", "generated"]
+DefaultMechanism = Literal["literal", "factory", "initvar"]
+
+
+def _details_error(kind: OriginKind, details: Mapping[str, Any]) -> str | None:
+    """Return a details error, or None when details are valid."""
+    if kind == "file":
+        if set(details) - {"source", "sha256"}:
+            return (
+                f"Unexpected file origin details: {sorted(set(details) - {'source', 'sha256'})}."
+            )
+        source = details.get("source")
+        if not isinstance(source, str) or not source:
+            return f"Invalid file origin source: {source!r}."
+        sha256 = details.get("sha256")
+        if sha256 is not None and not isinstance(sha256, str):
+            return f"Invalid file origin sha256: {sha256!r}."
+        return None
+    if kind == "default":
+        if set(details) - {"class", "field", "mechanism"}:
+            extra = sorted(set(details) - {"class", "field", "mechanism"})
+            return f"Unexpected default origin details: {extra}."
+        for name in ("class", "field"):
+            if not isinstance(details.get(name), str) or not details[name]:
+                return f"Invalid default origin {name}: {details.get(name)!r}."
+        mechanism = details.get("mechanism")
+        if mechanism is not None and mechanism not in get_args(DefaultMechanism):
+            return f"Invalid default origin mechanism: {mechanism!r}."
+        return None
+    if details:
+        return f"An origin of kind {kind!r} cannot have details."
+    return None
 
 
 @dataclass(frozen=True)
@@ -18,24 +50,51 @@ class Origin:
     """A source that supplied a config field value."""
 
     kind: OriginKind
-    source: Path | None = None
-    sha256: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        assert (self.source is None) == (self.kind != "file")
+        assert self.kind in get_args(OriginKind)
+        error = _details_error(self.kind, self.details)
+        assert error is None, error
+
+    @classmethod
+    def file(cls, source: Path | str | PathLike[str], *, sha256: str | None = None) -> "Origin":
+        """Build a file origin from a path and an optional hash."""
+        return cls(kind="file", details={"source": str(fspath(source)), "sha256": sha256})
+
+    @classmethod
+    def default(
+        cls,
+        declaring_cls: type[Any],
+        field_name: str,
+        mechanism: DefaultMechanism | None = None,
+    ) -> "Origin":
+        """Build the origin of a dataclass field's default."""
+        details: dict[str, Any] = {
+            "class": f"{declaring_cls.__module__}.{declaring_cls.__qualname__}",
+            "field": field_name,
+        }
+        if mechanism is not None:
+            details["mechanism"] = mechanism
+        return cls(kind="default", details=details)
+
+    def with_sha256(self, sha256: str) -> "Origin":
+        """Return a copy of a file origin with its hash filled in."""
+        assert self.kind == "file"
+        return Origin(kind="file", details={**self.details, "sha256": sha256})
 
     def __str__(self) -> str:
         if self.kind == "file":
-            return f"file:{self.source}"
+            return f"file:{self.details['source']}"
+        if self.kind == "default":
+            mechanism = self.details.get("mechanism")
+            suffix = f" ({mechanism})" if mechanism is not None else ""
+            return f"default:{self.details['class']}.{self.details['field']}{suffix}"
         return self.kind
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize one origin, converting its path to a string."""
-        return {
-            "kind": self.kind,
-            "source": str(self.source) if self.source is not None else None,
-            "sha256": self.sha256,
-        }
+        """Serialize one origin as a kind and its per-kind details."""
+        return {"kind": self.kind, "details": dict(self.details)}
 
     @classmethod
     def from_dict(cls, data: Any) -> "Origin":
@@ -47,23 +106,14 @@ class Origin:
         if kind not in get_args(OriginKind):
             msg = f"Invalid origin kind: {kind!r}."
             raise DecodingError(msg)
-        source = data.get("source")
-        if source is not None and not isinstance(source, str):
-            msg = f"Invalid origin source: {source!r}."
+        details = data.get("details")
+        if not isinstance(details, Mapping):
+            msg = f"Invalid origin details: {details!r}."
             raise DecodingError(msg)
-        sha256 = data.get("sha256")
-        if sha256 is not None and not isinstance(sha256, str):
-            msg = f"Invalid origin sha256: {sha256!r}."
-            raise DecodingError(msg)
-        try:
-            return cls(
-                kind=kind,
-                source=Path(source) if source is not None else None,
-                sha256=sha256,
-            )
-        except AssertionError as exc:
-            msg = f"Invalid origin record: {data!r}."
-            raise DecodingError(msg) from exc
+        error = _details_error(kind, details)
+        if error is not None:
+            raise DecodingError(error)
+        return cls(kind=kind, details=dict(details))
 
 
 NodeKind = Literal["mapping", "sequence", "value"]
@@ -329,8 +379,15 @@ class ProvenanceNode:
                 return None
         return node
 
-    def record_default(self, path: ConfigFieldPathLike, value: Any) -> bool:
+    def record_default(
+        self,
+        path: ConfigFieldPathLike,
+        value: Any,
+        *,
+        origin: Origin | None = None,
+    ) -> bool:
         """Attach a default payload; return whether it was recorded."""
+        assert origin is None or origin.kind == "default"
         tokens = ConfigFieldPath(path)
         if not tokens:
             msg = "Cannot record a default at the provenance tree root."
@@ -339,6 +396,8 @@ class ProvenanceNode:
         if node is None or node.origins or node.default is not None:
             return False
         node.default = UNCAPTURED if value is UNCAPTURED else Captured(value)
+        if origin is not None:
+            node.origins += (origin,)
         return True
 
     def copy(self) -> "ProvenanceNode":

@@ -240,7 +240,7 @@ def test_handlers_removed_when_start_fails_on_overlap(settings):
     cordage_logger, root, before_cordage, before_root = _handler_snapshot()
     provenance = ProvenanceNode.mapping()
     provenance.record_source(("a",), 1, Origin(kind="cli"))
-    provenance.record_source(("a",), 2, Origin(kind="file", source=Path("config.json")))
+    provenance.record_source(("a",), 2, Origin.file("config.json"))
     manifest = cordage.Manifest(
         function="func",
         settings=dataclasses.replace(settings, overlap_error=True),

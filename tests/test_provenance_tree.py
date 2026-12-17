@@ -1,6 +1,6 @@
 """Unit tests for the ProvenanceNode tree model."""
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +44,7 @@ def test_value_node_has_no_children():
 
 def test_constructors_keep_supplied_payloads():
     child = ProvenanceNode.value()
-    file_origin = Origin(kind="file", source=Path("a.json"))
+    file_origin = Origin.file("a.json")
     mapping = ProvenanceNode.mapping(
         origins=(file_origin,), children={"a": child}, default=Captured(1)
     )
@@ -69,7 +69,7 @@ def test_constructors_copy_supplied_child_map():
 
 
 def test_last_origin_is_last_supplied():
-    first = Origin(kind="file", source=Path("a.json"))
+    first = Origin.file("a.json")
     second = Origin(kind="cli")
     node = ProvenanceNode.value(origins=(first, second))
     assert node.last_origin == second
@@ -82,21 +82,73 @@ def test_no_origins_means_no_last_origin_and_no_overlap():
 
 
 def test_single_origin_is_not_overlap():
-    node = ProvenanceNode.value(origins=(Origin(kind="file", source=Path("a.json")),))
+    node = ProvenanceNode.value(origins=(Origin.file("a.json"),))
     assert node.has_multiple_origins is False
 
 
 def test_multiple_own_origins_are_overlap():
-    node = ProvenanceNode.value(
-        origins=(Origin(kind="file", source=Path("a.json")), Origin(kind="cli"))
-    )
+    node = ProvenanceNode.value(origins=(Origin.file("a.json"), Origin(kind="cli")))
     assert node.has_multiple_origins
+
+
+@dataclass
+class DeclaringConfig:
+    a: int = 1
+
+
+def test_file_origin_round_trips_with_details():
+    origin = Origin.file(Path("a.json"), sha256="abc")
+
+    assert origin.to_dict() == {
+        "kind": "file",
+        "details": {"source": "a.json", "sha256": "abc"},
+    }
+    assert Origin.from_dict(origin.to_dict()) == origin
+    assert str(origin) == "file:a.json"
+
+
+def test_with_sha256_returns_a_new_origin():
+    origin = Origin.file("a.json")
+
+    assert origin.with_sha256("abc") == Origin.file("a.json", sha256="abc")
+    assert origin.details["sha256"] is None
+
+
+def test_default_origin_names_the_declaring_class_field_and_mechanism():
+    origin = Origin.default(DeclaringConfig, "a", "factory")
+
+    assert origin.details == {
+        "class": f"{DeclaringConfig.__module__}.{DeclaringConfig.__qualname__}",
+        "field": "a",
+        "mechanism": "factory",
+    }
+    assert str(origin) == (
+        f"default:{DeclaringConfig.__module__}.{DeclaringConfig.__qualname__}.a (factory)"
+    )
+    assert Origin.from_dict(origin.to_dict()) == origin
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"kind": "file", "details": {}},
+        {"kind": "file", "details": {"source": 1}},
+        {"kind": "file", "details": {"source": "a.json", "extra": 1}},
+        {"kind": "default", "details": {"class": "X"}},
+        {"kind": "default", "details": {"class": "X", "field": "a", "mechanism": "bogus"}},
+        {"kind": "cli", "details": {"source": "a.json"}},
+        {"kind": "cli"},
+    ],
+)
+def test_from_dict_rejects_malformed_origins(data):
+    with pytest.raises(DecodingError):
+        Origin.from_dict(data)
 
 
 @pytest.mark.parametrize(
     ("origins", "expected"),
     [
-        ((Origin(kind="file", source=Path("a.json")), Origin(kind="series")), "file"),
+        ((Origin.file("a.json"), Origin(kind="series")), "file"),
         ((Origin(kind="cli"), Origin(kind="api"), Origin(kind="series")), "api"),
         ((Origin(kind="series"),), None),
         ((Origin(kind="cli"),), None),
@@ -211,7 +263,7 @@ def test_record_source_records_origin_at_leaf():
 
 
 def test_record_source_non_empty_mapping_merges_leaves():
-    origin = Origin(kind="file", source=Path("a.json"))
+    origin = Origin.file("a.json")
     tree = ProvenanceNode.mapping()
     tree.record_source(("inner",), {"x": 1, "nested": {"y": 2}}, origin)
     assert tree[("inner",)].kind == "mapping"
@@ -221,7 +273,7 @@ def test_record_source_non_empty_mapping_merges_leaves():
 
 
 def test_empty_mapping_keeps_origin_after_later_children():
-    first = Origin(kind="file", source=Path("a.json"))
+    first = Origin.file("a.json")
     second = Origin(kind="cli")
     tree = ProvenanceNode.mapping()
     tree.record_source(("m",), 1, first)
@@ -234,7 +286,7 @@ def test_empty_mapping_keeps_origin_after_later_children():
 
 
 def test_whole_sequence_assignment_origin_on_container_only():
-    origin = Origin(kind="file", source=Path("a.json"))
+    origin = Origin.file("a.json")
     tree = ProvenanceNode.mapping()
     tree.record_source(("items",), [{"x": 1}, 2], origin)
     container = tree[("items",)]
@@ -253,7 +305,7 @@ def test_tuple_assignment_builds_sequence():
 
 
 def test_whole_assignment_prunes_subtree_and_default():
-    first = Origin(kind="file", source=Path("a.json"))
+    first = Origin.file("a.json")
     second = Origin(kind="cli")
     tree = ProvenanceNode.mapping()
     tree.record_source(("m",), [1, 2], first)
@@ -267,7 +319,7 @@ def test_whole_assignment_prunes_subtree_and_default():
 
 
 def test_container_replacement_prunes_element_override():
-    file = Origin(kind="file", source=Path("a.json"))
+    file = Origin.file("a.json")
     cli = Origin(kind="cli")
     tree = ProvenanceNode.mapping()
     tree.record_source_batch([(("items",), [1, 2])], file)
@@ -279,7 +331,7 @@ def test_container_replacement_prunes_element_override():
 
 
 def test_cross_source_element_override_keeps_container_origin():
-    file = Origin(kind="file", source=Path("a.json"))
+    file = Origin.file("a.json")
     cli = Origin(kind="cli")
     tree = ProvenanceNode.mapping()
     tree.record_source_batch([(("items",), [1, 2])], file)
@@ -352,6 +404,25 @@ def test_record_default_attaches_uncaptured_marker():
     assert tree[("opaque",)].default is UNCAPTURED
 
 
+def test_record_default_attaches_its_origin():
+    tree = ProvenanceNode.mapping()
+    origin = Origin.default(DeclaringConfig, "a", "literal")
+
+    assert tree.record_default(("a",), 1, origin=origin) is True
+    assert tree[("a",)].origins == (origin,)
+    assert tree[("a",)].default == Captured(1)
+
+
+def test_repeated_default_resolution_keeps_one_origin():
+    tree = ProvenanceNode.mapping()
+    origin = Origin.default(DeclaringConfig, "a", "literal")
+
+    assert tree.record_default(("a",), 1, origin=origin) is True
+    assert tree.record_default(("a",), 2, origin=origin) is False
+    assert tree[("a",)].origins == (origin,)
+    assert tree[("a",)].default == Captured(1)
+
+
 def test_record_default_is_blocked_by_source_origin():
     origin = Origin(kind="cli")
     tree = ProvenanceNode.mapping()
@@ -362,7 +433,7 @@ def test_record_default_is_blocked_by_source_origin():
 
 
 def test_default_under_supplied_container_keeps_ancestor_origin():
-    origin = Origin(kind="file", source=Path("a.json"))
+    origin = Origin.file("a.json")
     tree = ProvenanceNode.mapping()
     tree.record_source(("items",), [{"x": 1}], origin)
     assert tree.record_default(("items", 0, "label"), "inner") is True
@@ -403,10 +474,9 @@ def test_record_default_is_blocked_by_present_scalar():
     assert tree.record_default(("a", "b"), 2) is False
 
 
-@pytest.mark.parametrize("kind", ["default"])
-def test_record_source_rejects_default_origins(kind):
+def test_record_source_rejects_default_origins():
     tree = ProvenanceNode.mapping()
-    origin = Origin(kind=kind)
+    origin = Origin(kind="default", details={"class": "X", "field": "a", "mechanism": "literal"})
     with pytest.raises(InvalidValueError, match="record_default"):
         tree.record_source(("a",), 1, origin)
     with pytest.raises(InvalidValueError, match="record_default"):
@@ -420,7 +490,7 @@ def test_record_default_rejects_root_path():
 
 
 def test_tree_round_trip_with_all_node_kinds():
-    tree = ProvenanceNode.mapping(origins=(Origin(kind="file", source=Path("a.json")),))
+    tree = ProvenanceNode.mapping(origins=(Origin.file("a.json"),))
     tree.record_source(("items",), [{"x": 1}], Origin(kind="cli"))
     tree.record_source(("empty",), {}, Origin(kind="api"))
     tree.record_default(("items", 0, "label"), "inner")
@@ -431,7 +501,8 @@ def test_tree_round_trip_with_all_node_kinds():
 
     assert loaded == tree
     assert data["kind"] == "mapping"
-    assert data["children"]["empty"]["origins"][0]["kind"] == "api"
+    assert data["origins"][0]["details"]["source"] == "a.json"
+    assert data["children"]["empty"]["origins"][0] == {"kind": "api", "details": {}}
     assert data["children"]["items"]["children"]["0"]["children"]["label"]["default"] == {
         "captured": "inner"
     }
@@ -474,7 +545,7 @@ def test_from_dict_rejects_malformed_nodes(data):
 
 def test_record_source_with_ignore():
     tree = ProvenanceNode.mapping()
-    first = Origin(kind="file", source=Path("a.json"))
+    first = Origin.file("a.json")
     second = Origin(kind="cli")
 
     tree.record_source(("alpha",), 1, first)
@@ -489,7 +560,7 @@ def test_record_source_with_ignore():
 
 def test_replaced_subtree_is_pruned():
     tree = ProvenanceNode.mapping()
-    file_origin = Origin(kind="file", source=Path("a.json"))
+    file_origin = Origin.file("a.json")
     tree.record_source(("training",), {"lr": 1, "batch_size": 32}, file_origin)
 
     tree.record_source(("training",), "scalar", Origin(kind="cli"))
@@ -510,7 +581,7 @@ def test_overlaps_summary_limits_examples():
 
     for i in range(12):
         name = f"field{i}"
-        tree.record_source((name,), 1, Origin(kind="file", source=Path(f"{i}.json")))
+        tree.record_source((name,), 1, Origin.file(f"{i}.json"))
         tree.record_source((name,), 2, Origin(kind="cli"))
 
     summary = tree.overlaps_summary(limit=3)

@@ -22,13 +22,18 @@ def recorded_defaults(provenance: ProvenanceNode) -> dict[tuple[Any, ...], Any]:
     return {tuple(path): value for path, value in provenance.recorded_defaults()}
 
 
+def default_origin(cls: Any, name: str, mechanism: Any = None) -> Origin:
+    """Build the origin expected for a field's recorded default."""
+    return Origin.default(cls, name, mechanism)
+
+
 def test_default_is_recorded_only_for_absent_fields():
     @dataclass
     class Config:
         a: int = 1
         b: str = "test"
 
-    file_origin = Origin(kind="file", source=Path("config.json"))
+    file_origin = Origin.file("config.json")
     provenance = ProvenanceNode.mapping()
     provenance.record_source(("a",), 5, file_origin)
 
@@ -37,6 +42,7 @@ def test_default_is_recorded_only_for_absent_fields():
     assert recorded_defaults(recorded) == {("b",): "test"}
     assert recorded[("a",)].origins == (file_origin,)
     assert recorded[("b",)].default == Captured("test")
+    assert recorded[("b",)].origins == (default_origin(Config, "b", "literal"),)
 
 
 def test_dataclass_factory_is_walked_without_instantiation():
@@ -54,6 +60,8 @@ def test_dataclass_factory_is_walked_without_instantiation():
     assert recorded_defaults(provenance) == {("inner", "x"): 1, ("inner", "label"): "inner"}
     assert provenance[("inner", "x")].default == Captured(1)
     assert provenance[("inner", "label")].default == Captured("inner")
+    assert provenance[("inner", "x")].origins == (default_origin(Inner, "x", "literal"),)
+    assert provenance[("inner", "label")].origins == (default_origin(Inner, "label", "literal"),)
 
 
 def test_plain_dataclass_default_is_uncaptured():
@@ -70,6 +78,7 @@ def test_plain_dataclass_default_is_uncaptured():
 
     assert recorded_defaults(provenance) == {("other",): 3}
     assert provenance[("inner",)].default is UNCAPTURED
+    assert provenance[("inner",)].origins == (default_origin(Config, "inner", "literal"),)
 
 
 def test_plain_mapping_default_for_dataclass_is_uncaptured():
@@ -85,6 +94,7 @@ def test_plain_mapping_default_for_dataclass_is_uncaptured():
 
     assert recorded_defaults(provenance) == {}
     assert provenance[("inner",)].default is UNCAPTURED
+    assert provenance[("inner",)].origins == (default_origin(Config, "inner", "literal"),)
 
 
 def test_optional_and_union_dataclass_factories_are_walked():
@@ -101,6 +111,8 @@ def test_optional_and_union_dataclass_factories_are_walked():
 
     assert recorded_defaults(provenance) == {("maybe", "a"): 1, ("either", "a"): 1}
     assert provenance[("maybe", "a")].default == Captured(1)
+    assert provenance[("maybe", "a")].origins == (default_origin(Inner, "a", "literal"),)
+    assert provenance[("either", "a")].origins == (default_origin(Inner, "a", "literal"),)
 
 
 def test_typing_union_dataclass_factory_is_walked():
@@ -113,7 +125,9 @@ def test_typing_union_dataclass_factory_is_walked():
         maybe: Optional[Inner] = field(default_factory=Inner)  # noqa: UP045
         either: Union[Inner, str] = field(default_factory=Inner)  # noqa: UP007
 
-    assert recorded_defaults(resolve(Config, {})) == {("maybe", "a"): 1, ("either", "a"): 1}
+    provenance = resolve(Config, {})
+    assert recorded_defaults(provenance) == {("maybe", "a"): 1, ("either", "a"): 1}
+    assert provenance[("either", "a")].origins == (default_origin(Inner, "a", "literal"),)
 
 
 def test_unaccepted_dataclass_factory_is_uncaptured():
@@ -133,6 +147,7 @@ def test_unaccepted_dataclass_factory_is_uncaptured():
 
     assert recorded_defaults(provenance) == {}
     assert provenance[("inner",)].default is UNCAPTURED
+    assert provenance[("inner",)].origins == (default_origin(Config, "inner", "factory"),)
 
 
 def test_given_partial_mapping_records_missing_defaults():
@@ -149,6 +164,8 @@ def test_given_partial_mapping_records_missing_defaults():
 
     assert recorded_defaults(provenance) == {("inner", "a"): 1}
     assert provenance[("inner", "a")].default == Captured(1)
+    # Inner declares the default, not the outer config field.
+    assert provenance[("inner", "a")].origins == (default_origin(Inner, "a", "literal"),)
 
 
 def test_scalar_first_union_default_is_unrecorded():
@@ -169,6 +186,9 @@ def test_scalar_first_union_default_is_unrecorded():
     assert recorded_defaults(provenance) == {}
     assert provenance[("modern",)].default is UNCAPTURED
     assert provenance[("legacy",)].default is UNCAPTURED
+    # A scalar-first union has no default expression to name.
+    assert provenance[("modern",)].origins == (default_origin(Config, "modern"),)
+    assert provenance[("legacy",)].origins == (default_origin(Config, "legacy"),)
 
 
 def test_collection_factory_defaults():
@@ -181,6 +201,8 @@ def test_collection_factory_defaults():
 
     assert recorded_defaults(provenance) == {("items",): [], ("mapping",): {}}
     assert provenance[("items",)].default == Captured([])
+    assert provenance[("items",)].origins == (default_origin(Config, "items", "factory"),)
+    assert provenance[("mapping",)].origins == (default_origin(Config, "mapping", "factory"),)
 
 
 def test_opaque_factory_is_uncaptured():
@@ -197,6 +219,7 @@ def test_opaque_factory_is_uncaptured():
 
     assert recorded_defaults(provenance) == {("other",): 2}
     assert provenance[("inner",)].default is UNCAPTURED
+    assert provenance[("inner",)].origins == (default_origin(Config, "inner", "factory"),)
 
 
 def test_initvar_default_is_included():
@@ -205,7 +228,9 @@ def test_initvar_default_is_included():
         scale: InitVar[float] = 2.0
         value: float = 1.0
 
-    assert recorded_defaults(resolve(Config, {})) == {("scale",): 2.0, ("value",): 1.0}
+    provenance = resolve(Config, {})
+    assert recorded_defaults(provenance) == {("scale",): 2.0, ("value",): 1.0}
+    assert provenance[("scale",)].origins == (default_origin(Config, "scale", "initvar"),)
 
 
 def test_annotated_metadata_does_not_change_resolution():
@@ -238,7 +263,7 @@ def test_default_does_not_prune_existing_subtree():
     class Config:
         inner: Inner = field(default_factory=make_inner)
 
-    file_origin = Origin(kind="file", source=Path("config.json"))
+    file_origin = Origin.file("config.json")
     provenance = ProvenanceNode.mapping()
     provenance.record_source(("inner", "b"), 2, file_origin)
 
@@ -246,6 +271,7 @@ def test_default_does_not_prune_existing_subtree():
 
     assert recorded[("inner", "b")].origins == (file_origin,)
     assert recorded[("inner",)].default is UNCAPTURED
+    assert recorded[("inner",)].origins == (default_origin(Config, "inner", "factory"),)
 
 
 def test_default_does_not_create_false_overlap():
@@ -275,6 +301,7 @@ def test_empty_collection_default_coexists_with_source_child():
     recorded = resolve(Config, {}, provenance=provenance)
 
     assert recorded_defaults(recorded) == {("items",): []}
+    assert recorded[("items",)].origins == (default_origin(Config, "items", "factory"),)
     assert recorded[("items", "extra")].origins == (Origin(kind="cli"),)
 
 

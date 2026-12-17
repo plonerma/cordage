@@ -46,9 +46,7 @@ def inputs_for(cli, file_data, settings):
     sources = []
     if file_data is not None:
         sources.append(
-            ConfigSource.from_data(
-                file_data, Origin(kind="file", source=Path("file.json")), settings=settings
-            )
+            ConfigSource.from_data(file_data, Origin.file("file.json"), settings=settings)
         )
     sources.append(ConfigSource.from_data(cli, Origin(kind="cli"), settings=settings))
     return merge_config_sources(sources, settings=settings)
@@ -291,7 +289,7 @@ def test_config_file_output_dir_is_used(settings, tmp_path):
 
     assert experiment.output_dir == chosen
     entry = experiment.manifest.provenance[("output_dir",)]
-    assert entry.origins == (Origin(kind="file", source=path),)
+    assert entry.origins == (Origin.file(path),)
 
 
 def test_cli_output_dir_overrides_config_file(settings, tmp_path):
@@ -365,7 +363,7 @@ def test_file_origins_are_granular(settings, tmp_path):
     tree = origins_for([path], settings=settings)
 
     assert paths_with_origins(tree) == {("alpha", "a"), ("beta",)}
-    assert tree[("alpha", "a")].origins == (Origin(kind="file", source=path),)
+    assert tree[("alpha", "a")].origins == (Origin.file(path),)
     assert not tree[("alpha", "a")].has_multiple_origins
 
 
@@ -381,9 +379,9 @@ def test_nested_provenance_is_granular(settings, tmp_path):
 
     expected = {("training", "max_grad"), ("training", "batch_size"), ("training", "lr")}
     assert paths_with_origins(tree) == expected
-    assert tree[("training", "max_grad")].last_origin == Origin(kind="file", source=first)
-    assert tree[("training", "batch_size")].last_origin == Origin(kind="file", source=first)
-    assert tree[("training", "lr")].last_origin == Origin(kind="file", source=second)
+    assert tree[("training", "max_grad")].last_origin == Origin.file(first)
+    assert tree[("training", "batch_size")].last_origin == Origin.file(first)
+    assert tree[("training", "lr")].last_origin == Origin.file(second)
     assert all(not node.has_multiple_origins for _, node in tree.walk())
 
 
@@ -395,10 +393,10 @@ def test_multiple_files_record_each_source(settings, tmp_path):
 
     assert paths_with_origins(origins) == {("alpha",), ("beta",), ("gamma",)}
     assert origins[("alpha",)].origins == (
-        Origin(kind="file", source=first),
-        Origin(kind="file", source=second),
+        Origin.file(first),
+        Origin.file(second),
     )
-    assert origins[("alpha",)].last_origin.source == second
+    assert origins[("alpha",)].last_origin.details["source"] == str(second)
     assert origins[("alpha",)].has_multiple_origins
     assert not origins[("beta",)].has_multiple_origins
 
@@ -412,7 +410,7 @@ def test_cli_value_appends_origin(settings, tmp_path):
     inputs = merge_config_sources(sources, settings=settings)
 
     assert inputs.origins[("alpha", "a")].origins == (
-        Origin(kind="file", source=path),
+        Origin.file(path),
         Origin(kind="cli"),
     )
     assert inputs.origins[("alpha", "a")].has_multiple_origins
@@ -483,9 +481,19 @@ def test_provenance_is_written_to_manifest(settings, tmp_path):
     data = json.loads((experiment.output_dir / "cordage.json").read_text())
 
     file_origin = data["provenance"]["children"]["a"]["origins"][0]
-    assert file_origin["kind"] == "file"
-    assert Path(file_origin["source"]) == path
-    assert data["provenance"]["children"]["b"]["default"]["captured"] == "test"
+    assert file_origin == {"kind": "file", "details": {"source": str(path), "sha256": None}}
+    default_node = data["provenance"]["children"]["b"]
+    assert default_node["default"] == {"captured": "test"}
+    assert default_node["origins"] == [
+        {
+            "kind": "default",
+            "details": {
+                "class": f"{SimpleConfig.__module__}.{SimpleConfig.__qualname__}",
+                "field": "b",
+                "mechanism": "literal",
+            },
+        }
+    ]
 
 
 def test_series_origin_wins_over_cli(settings, tmp_path):
@@ -560,6 +568,21 @@ def test_series_overwrite_from_cli_logs_warning(settings, tmp_path):
     log_text = (experiment.trials[0].output_dir / settings.logging_filename).read_text()
 
     assert "Field 'a' from cli is overwritten by the trial config." in log_text
+
+
+def test_series_overwrite_from_default_logs_its_source(settings, tmp_path):
+    path = write_config(tmp_path, "series.json", {"__series__": {"b": ["x"]}})
+
+    def func(config: SimpleConfig):
+        pass
+
+    experiment = cordage.run(func, args=[str(path)], settings=settings)
+    assert isinstance(experiment, cordage.Series)
+    log_text = (experiment.trials[0].output_dir / settings.logging_filename).read_text()
+
+    class_name = f"{SimpleConfig.__module__}.{SimpleConfig.__qualname__}"
+    assert f"Field 'b' from default:{class_name}.b (literal)" in log_text
+    assert "overwritten by the trial config" in log_text
 
 
 def test_output_dir_overlap_error_is_raised_during_merge(settings, tmp_path):

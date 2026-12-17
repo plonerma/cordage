@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import pytest
 
@@ -110,7 +109,7 @@ def test_parse_format_round_trip():
 
 def test_manifest_paths_round_trip():
     tree = ProvenanceNode.mapping()
-    tree.record_source(("items",), [{"x": 1}], Origin(kind="file", source=Path("a.json")))
+    tree.record_source(("items",), [{"x": 1}], Origin.file("a.json"))
     tree.record_default(ConfigFieldPath.parse("items[0].label"), "inner")
     tree.record_default(ConfigFieldPath.parse(r'by_key."a.b"'), 1)
     manifest = Manifest(
@@ -154,7 +153,7 @@ def test_config_file_keys_use_the_path_grammar(settings, tmp_path):
     )
 
     assert inputs.base_config == {"by_key": {"a.b": 1, "a[0]": 2}}
-    file_origin = Origin(kind="file", source=path)
+    file_origin = Origin.file(path)
     assert inputs.origins[("by_key", "a.b")].last_origin == file_origin
     assert inputs.origins[("by_key", "a[0]")].last_origin == file_origin
 
@@ -170,7 +169,7 @@ def test_indexed_config_key_refines_an_earlier_list(settings, tmp_path):
     )
 
     assert inputs.base_config == {"items": [{"x": 4, "label": "given"}]}
-    assert inputs.origins[("items", 0, "label")].last_origin == Origin(kind="file", source=second)
+    assert inputs.origins[("items", 0, "label")].last_origin == Origin.file(second)
 
 
 def test_cli_destinations_use_the_path_grammar(settings):
@@ -200,7 +199,7 @@ def test_series_spec_keys_use_the_path_grammar():
 
 @pytest.mark.parametrize("kind", ["file", "cli", "api"])
 def test_source_malformed_user_key_raises(kind, settings):
-    origin = Origin(kind=kind, source=Path("config.json")) if kind == "file" else Origin(kind=kind)
+    origin = Origin.file("config.json") if kind == "file" else Origin(kind=kind)
 
     with pytest.raises(PathParseError):
         ConfigSource.from_data({"items[-1]": 1}, origin, settings=settings)
