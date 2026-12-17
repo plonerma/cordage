@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cordage.exceptions import ConfigConflictError, InvalidValueError
+from cordage.exceptions import ConfigConflictError, DecodingError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.provenance import (
     UNCAPTURED,
@@ -412,3 +412,48 @@ def test_assign_default_rejects_root_path():
     tree = ProvenanceNode.mapping()
     with pytest.raises(InvalidValueError, match="root"):
         tree.assign_default((), 1)
+
+
+def test_tree_round_trip_with_all_node_kinds():
+    tree = ProvenanceNode.mapping(origins=(Origin(kind="file", source=Path("a.json")),))
+    tree.assign_source(("items",), [{"x": 1}], Origin(kind="cli"))
+    tree.assign_source(("empty",), {}, Origin(kind="api"))
+    tree.assign_default(("items", 0, "label"), "inner")
+    tree.assign_default(("opaque",), UNCAPTURED)
+
+    data = tree.to_dict()
+    loaded = ProvenanceNode.from_dict(data)
+
+    assert loaded == tree
+    assert data["kind"] == "mapping"
+    assert data["children"]["empty"]["origins"][0]["kind"] == "api"
+    assert data["children"]["items"]["children"][0]["children"]["label"]["default"] == {
+        "captured": "inner"
+    }
+    assert data["children"]["opaque"]["default"] == {"uncaptured": True}
+
+
+def test_tree_round_trip_keeps_absent_sequence_placeholders():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("items",), [1, 2, 3], Origin(kind="cli"))
+
+    data = tree.to_dict()
+    assert data["children"]["items"]["children"] is not None
+    loaded = ProvenanceNode.from_dict(data)
+    assert loaded == tree
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"kind": "unknown", "origins": []},
+        {"kind": "mapping", "origins": {}, "children": {}},
+        {"kind": "sequence", "origins": [], "children": {}},
+        {"kind": "value", "origins": [], "children": {"a": {"kind": "value"}}},
+        {"kind": "value", "origins": [], "default": {"bad": True}},
+        {"kind": "value", "origins": [{"kind": "bogus"}]},
+    ],
+)
+def test_from_dict_rejects_malformed_nodes(data):
+    with pytest.raises(DecodingError):
+        ProvenanceNode.from_dict(data)
