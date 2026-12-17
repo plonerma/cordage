@@ -21,7 +21,6 @@ def test_mapping_node_has_only_mapping_children():
     assert node.kind == "mapping"
     assert node.origins == ()
     assert node.children == {}
-    assert node.elements == []
     assert node.default is None
 
 
@@ -29,14 +28,12 @@ def test_sequence_node_has_only_positional_children():
     node = ProvenanceNode.sequence()
     assert node.kind == "sequence"
     assert node.children == {}
-    assert node.elements == []
 
 
 def test_value_node_has_no_children():
     node = ProvenanceNode.value()
     assert node.kind == "value"
     assert node.children == {}
-    assert node.elements == []
 
 
 def test_constructors_keep_supplied_payloads():
@@ -45,16 +42,16 @@ def test_constructors_keep_supplied_payloads():
     mapping = ProvenanceNode.mapping(
         origins=(file_origin,), children={"a": child}, default=Captured(1)
     )
-    sequence = ProvenanceNode.sequence(origins=(Origin(kind="cli"),), elements=[child, None])
+    sequence = ProvenanceNode.sequence(
+        origins=(Origin(kind="cli"),), children={0: child, 2: child}
+    )
     value = ProvenanceNode.value(default=UNCAPTURED)
 
     assert mapping.origins == (file_origin,)
     assert mapping.children == {"a": child}
-    assert mapping.elements == []
     assert mapping.default == Captured(1)
     assert sequence.origins == (Origin(kind="cli"),)
-    assert sequence.elements == [child, None]
-    assert sequence.children == {}
+    assert sequence.children == {0: child, 2: child}
     assert value.default is UNCAPTURED
 
 
@@ -124,7 +121,7 @@ def test_get_navigates_mapping_and_sequence_nodes():
     leaf = ProvenanceNode.value(origins=(Origin(kind="cli"),))
     tree = ProvenanceNode.mapping(
         children={
-            "items": ProvenanceNode.sequence(elements=[leaf, None]),
+            "items": ProvenanceNode.sequence(children={0: leaf}),
             "inner": ProvenanceNode.mapping(children={"x": leaf}),
         }
     )
@@ -135,7 +132,7 @@ def test_get_navigates_mapping_and_sequence_nodes():
 
 def test_get_returns_none_for_absent_or_invalid_paths():
     tree = ProvenanceNode.mapping(
-        children={"items": ProvenanceNode.sequence(elements=[ProvenanceNode.value()])}
+        children={"items": ProvenanceNode.sequence(children={0: ProvenanceNode.value()})}
     )
     assert tree.get(("missing",)) is None
     assert tree.get(("items", 1)) is None
@@ -157,13 +154,13 @@ def test_present_none_value_blocks_navigation():
     assert tree.get(("a", "b")) is None
 
 
-def test_nodes_traversal_is_deterministic_and_skips_absent_elements():
+def test_nodes_traversal_is_deterministic_and_skips_absent_positions():
     first = ProvenanceNode.value()
     second = ProvenanceNode.value()
     tree = ProvenanceNode.mapping(
         children={
             "b": ProvenanceNode.value(),
-            "items": ProvenanceNode.sequence(elements=[first, None, second]),
+            "items": ProvenanceNode.sequence(children={0: first, 2: second}),
             "a": ProvenanceNode.mapping(children={"x": ProvenanceNode.value()}),
         }
     )
@@ -188,7 +185,6 @@ def test_clear_subtree_keeps_own_origins_and_default():
     )
     tree.clear_subtree()
     assert tree.children == {}
-    assert tree.elements == []
     assert tree.origins == (Origin(kind="cli"),)
     assert tree.default == Captured("x")
 
@@ -252,7 +248,7 @@ def test_tuple_assignment_builds_sequence():
     tree = ProvenanceNode.mapping()
     tree.assign_source(("pair",), (1, 2), Origin(kind="cli"))
     assert tree[("pair",)].kind == "sequence"
-    assert len(tree[("pair",)].elements) == 2
+    assert set(tree[("pair",)].children) == {0, 1}
 
 
 def test_whole_assignment_prunes_subtree_and_default():
@@ -427,20 +423,26 @@ def test_tree_round_trip_with_all_node_kinds():
     assert loaded == tree
     assert data["kind"] == "mapping"
     assert data["children"]["empty"]["origins"][0]["kind"] == "api"
-    assert data["children"]["items"]["children"][0]["children"]["label"]["default"] == {
+    assert data["children"]["items"]["children"]["0"]["children"]["label"]["default"] == {
         "captured": "inner"
     }
     assert data["children"]["opaque"]["default"] == {"uncaptured": True}
 
 
-def test_tree_round_trip_keeps_absent_sequence_placeholders():
+def test_tree_round_trip_uses_sparse_sequence_children():
     tree = ProvenanceNode.mapping()
     tree.assign_source(("items",), [1, 2, 3], Origin(kind="cli"))
+    del tree[("items",)].children[1]
 
     data = tree.to_dict()
-    assert data["children"]["items"]["children"] is not None
+    assert sorted(data["children"]["items"]["children"]) == ["0", "2"]
     loaded = ProvenanceNode.from_dict(data)
     assert loaded == tree
+
+
+def test_empty_sequence_round_trips():
+    tree = ProvenanceNode.sequence()
+    assert ProvenanceNode.from_dict(tree.to_dict()) == tree
 
 
 @pytest.mark.parametrize(
@@ -448,7 +450,9 @@ def test_tree_round_trip_keeps_absent_sequence_placeholders():
     [
         {"kind": "unknown", "origins": []},
         {"kind": "mapping", "origins": {}, "children": {}},
-        {"kind": "sequence", "origins": [], "children": {}},
+        {"kind": "sequence", "origins": [], "children": []},
+        {"kind": "sequence", "origins": [], "children": {"01": {"kind": "value"}}},
+        {"kind": "sequence", "origins": [], "children": {"0": None}},
         {"kind": "value", "origins": [], "children": {"a": {"kind": "value"}}},
         {"kind": "value", "origins": [], "default": {"bad": True}},
         {"kind": "value", "origins": [{"kind": "bogus"}]},

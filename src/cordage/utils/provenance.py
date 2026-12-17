@@ -90,16 +90,15 @@ DefaultContribution: TypeAlias = Captured | Uncaptured | None
 class ProvenanceNode:
     """One node of the provenance tree.
 
-    Mapping nodes hold children by string key; sequence nodes hold a
-    dense list of child nodes with None for absent positions. Value
-    nodes hold neither. A node keeps its own origins alongside its
+    Children are keyed by string for mapping nodes and by non-negative
+    index for sequence nodes; absent positions are simply missing. Value
+    nodes have no children. A node keeps its own origins alongside its
     children.
     """
 
     kind: NodeKind
     origins: tuple[Origin, ...] = ()
-    children: dict[str, "ProvenanceNode"] = field(default_factory=dict)
-    elements: list["ProvenanceNode | None"] = field(default_factory=list)
+    children: dict[str | int, "ProvenanceNode"] = field(default_factory=dict)
     default: DefaultContribution = None
 
     @classmethod
@@ -123,14 +122,14 @@ class ProvenanceNode:
         cls,
         *,
         origins: tuple[Origin, ...] = (),
-        elements: Collection["ProvenanceNode | None"] | None = None,
+        children: Mapping[int, "ProvenanceNode"] | None = None,
         default: DefaultContribution = None,
     ) -> "ProvenanceNode":
-        """Build a sequence node with positional children."""
+        """Build a sequence node with sparse index-keyed children."""
         return cls(
             kind="sequence",
             origins=origins,
-            elements=list(elements) if elements is not None else [],
+            children=dict(children) if children is not None else {},
             default=default,
         )
 
@@ -174,9 +173,9 @@ class ProvenanceNode:
                 child = ProvenanceNode.mapping()
                 self.children[token] = child
             return child
-        if self.kind != "sequence" or token < 0 or token >= len(self.elements):
+        if self.kind != "sequence" or token < 0:
             return None
-        return self.elements[token]
+        return self.children.get(token)
 
     def _require_child(self, token: str | int) -> "ProvenanceNode":
         """Navigate one token, creating nodes; raise when absent."""
@@ -214,14 +213,10 @@ class ProvenanceNode:
         yield path, self
         for key in sorted(self.children):
             yield from self.children[key]._walk(ConfigFieldPath((*path, key)))
-        for index, element in enumerate(self.elements):
-            if element is not None:
-                yield from element._walk(ConfigFieldPath((*path, index)))
 
     def clear_subtree(self) -> None:
         """Drop descendants, keeping this node's origins and default."""
         self.children.clear()
-        self.elements.clear()
 
     def copy(self) -> "ProvenanceNode":
         """Return a deep copy; default payloads are shared."""
@@ -229,9 +224,6 @@ class ProvenanceNode:
             kind=self.kind,
             origins=self.origins,
             children={key: child.copy() for key, child in self.children.items()},
-            elements=[
-                element.copy() if element is not None else None for element in self.elements
-            ],
             default=self.default,
         )
 
@@ -246,8 +238,10 @@ class ProvenanceNode:
             }
             return ProvenanceNode.mapping(children=children)
         if isinstance(value, (list, tuple)):
-            elements = [ProvenanceNode._build_empty_tree(item) for item in value]
-            return ProvenanceNode.sequence(elements=elements)
+            children = {
+                index: ProvenanceNode._build_empty_tree(item) for index, item in enumerate(value)
+            }
+            return ProvenanceNode.sequence(children=children)
         return ProvenanceNode.value()
 
     def assign_source(
@@ -284,7 +278,7 @@ class ProvenanceNode:
         if isinstance(value, Mapping):
             if node.kind != "mapping":
                 node.kind = "mapping"
-                node.elements.clear()
+                node.children.clear()
             if value:
                 for key, item in value.items():
                     if isinstance(key, str):
@@ -296,7 +290,9 @@ class ProvenanceNode:
             node.kind = "mapping"
         elif isinstance(value, (list, tuple)):
             node.kind = "sequence"
-            node.elements = [ProvenanceNode._build_empty_tree(item) for item in value]
+            node.children = {
+                index: ProvenanceNode._build_empty_tree(item) for index, item in enumerate(value)
+            }
         else:
             node.kind = "value"
 
@@ -356,14 +352,27 @@ class ProvenanceNode:
                 key: child.to_dict() for key, child in sorted(self.children.items())
             }
         elif self.kind == "sequence":
-            data["children"] = [
-                None if element is None else element.to_dict() for element in self.elements
-            ]
+            data["children"] = {
+                str(key): child.to_dict() for key, child in sorted(self.children.items())
+            }
         if isinstance(self.default, Captured):
             data["default"] = {"captured": serialize_value(self.default.value)}
         elif isinstance(self.default, Uncaptured):
             data["default"] = {"uncaptured": True}
         return data
+
+    @staticmethod
+    def _sequence_key(key: Any) -> int:
+        """Parse a sequence child key as a canonical index."""
+        if (
+            not isinstance(key, str)
+            or not key.isascii()
+            or not key.isdecimal()
+            or str(int(key)) != key
+        ):
+            msg = f"Invalid sequence child key: {key!r}."
+            raise DecodingError(msg)
+        return int(key)
 
     @classmethod
     def from_dict(cls, data: Any) -> "ProvenanceNode":
@@ -381,20 +390,20 @@ class ProvenanceNode:
             raise DecodingError(msg)
         origins = tuple(Origin.from_dict(item) for item in origins_data)
         children_data = data.get("children")
-        children: dict[str, ProvenanceNode] = {}
-        elements: list[ProvenanceNode | None] = []
+        children: dict[str | int, ProvenanceNode] = {}
         if kind == "mapping":
             if children_data is not None and not isinstance(children_data, Mapping):
                 msg = "Mapping provenance children must be an object."
                 raise DecodingError(msg)
             children = {key: cls.from_dict(item) for key, item in (children_data or {}).items()}
         elif kind == "sequence":
-            if children_data is not None and not isinstance(children_data, list):
-                msg = "Sequence provenance children must be an array."
+            if children_data is not None and not isinstance(children_data, Mapping):
+                msg = "Sequence provenance children must be an object."
                 raise DecodingError(msg)
-            elements = [
-                None if item is None else cls.from_dict(item) for item in (children_data or [])
-            ]
+            children = {
+                cls._sequence_key(key): cls.from_dict(item)
+                for key, item in (children_data or {}).items()
+            }
         elif children_data not in (None, {}, []):
             msg = "A value provenance node cannot have children."
             raise DecodingError(msg)
@@ -411,9 +420,7 @@ class ProvenanceNode:
             else:
                 msg = f"Invalid provenance default payload: {default_data!r}."
                 raise DecodingError(msg)
-        return cls(
-            kind=kind, origins=origins, children=children, elements=elements, default=default
-        )
+        return cls(kind=kind, origins=origins, children=children, default=default)
 
     def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
         """Yield recorded default values by path."""
