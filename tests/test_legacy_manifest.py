@@ -52,7 +52,6 @@ class TestLegacyManifestShape:
             "result",
             "parent_dir",
             "additional_info",
-            "defaults",
             "provenance",
         }
 

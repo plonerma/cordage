@@ -50,16 +50,15 @@ def test_defaults_and_provenance_round_trip(settings):
     loaded = cordage.load(trial.output_dir)
 
     assert loaded.manifest_version == 2
-    assert loaded.defaults == trial.manifest.defaults
     assert loaded.provenance == trial.manifest.provenance
     assert loaded.config() == trial.manifest.config()
     assert loaded.resolved_complete is True
     assert loaded.skipped_fields() == []
 
     data = json.loads((trial.output_dir / "cordage.json").read_text())
-    assert list(data["defaults"]) == sorted(data["defaults"])
-    assert list(data["provenance"]) == sorted(data["provenance"])
-    assert all(isinstance(key, str) for key in data["defaults"])
+    assert data["provenance"]["kind"] == "mapping"
+    assert list(data["provenance"]["children"]) == sorted(data["provenance"]["children"])
+    assert "defaults" not in data
 
 
 def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):

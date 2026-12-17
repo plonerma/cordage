@@ -6,30 +6,37 @@ from types import MappingProxyType
 from typing import Annotated, Any, Optional, Union, cast
 
 import cordage
-from cordage.config_resolution import resolve_defaults_with_provenance
-from cordage.utils.field_path import ConfigFieldPath
+from cordage.config_resolution import resolve_defaults_into_tree
 from cordage.utils.log import logger
-from cordage.utils.provenance import Origin, ProvenanceMap
+from cordage.utils.provenance import UNCAPTURED, Captured, Origin, ProvenanceNode
 from cordage.utils.serialization import from_dict
 
 
-def test_default_origin_is_recorded_only_for_absent_fields():
-    """Only fields filled from defaults get a default origin."""
+def resolve(cls, given, *, tree=None) -> ProvenanceNode:
+    """Resolve defaults into a tree."""
+    return resolve_defaults_into_tree(cls, given, tree=tree)
 
+
+def captured(tree: ProvenanceNode) -> dict[tuple[Any, ...], Any]:
+    """Return the captured defaults of a tree as a plain dict."""
+    return {tuple(path): value for path, value in tree.captured_defaults()}
+
+
+def test_default_is_recorded_only_for_absent_fields():
     @dataclass
     class Config:
         a: int = 1
         b: str = "test"
 
     file_origin = Origin(kind="file", source=Path("config.json"))
-    origins = ProvenanceMap()
-    origins.add(("a",), file_origin)
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("a",), 5, file_origin)
 
-    defaults, recorded = resolve_defaults_with_provenance(Config, {"a": 5}, origins=origins)
+    recorded = resolve(Config, {"a": 5}, tree=tree)
 
-    assert defaults == {ConfigFieldPath(("b",)): "test"}
+    assert captured(recorded) == {("b",): "test"}
     assert recorded[("a",)].origins == (file_origin,)
-    assert recorded[("b",)].winner == Origin(kind="default")
+    assert recorded[("b",)].default == Captured("test")
 
 
 def test_dataclass_factory_is_walked_without_instantiation():
@@ -42,19 +49,14 @@ def test_dataclass_factory_is_walked_without_instantiation():
     class Outer:
         inner: Inner = field(default_factory=Inner)
 
-    defaults, origins = resolve_defaults_with_provenance(Outer, {})
+    tree = resolve(Outer, {})
 
-    assert defaults == {
-        ConfigFieldPath(("inner", "x")): 1,
-        ConfigFieldPath(("inner", "label")): "inner",
-    }
-    assert origins[("inner", "x")].winner == Origin(kind="default")
-    assert origins[("inner", "label")].winner == Origin(kind="default")
+    assert captured(tree) == {("inner", "x"): 1, ("inner", "label"): "inner"}
+    assert tree[("inner", "x")].default == Captured(1)
+    assert tree[("inner", "label")].default == Captured("inner")
 
 
-def test_plain_dataclass_default_is_unknown():
-    """A field default is applied by dacite; it is not replayable."""
-
+def test_plain_dataclass_default_is_uncaptured():
     @dataclass(frozen=True)
     class Inner:
         a: int = 1
@@ -64,13 +66,13 @@ def test_plain_dataclass_default_is_unknown():
         inner: Inner = Inner(a=2)
         other: int = 3
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {ConfigFieldPath(("other",)): 3}
-    assert origins[("inner",)].winner == Origin(kind="default-unknown")
+    assert captured(tree) == {("other",): 3}
+    assert tree[("inner",)].default is UNCAPTURED
 
 
-def test_plain_mapping_default_for_dataclass_is_unknown():
+def test_plain_mapping_default_for_dataclass_is_uncaptured():
     @dataclass
     class Inner:
         a: int = 1
@@ -79,10 +81,10 @@ def test_plain_mapping_default_for_dataclass_is_unknown():
     class Config:
         inner: Inner = field(default=cast(Any, MappingProxyType({"a": 2})))
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {}
-    assert origins[("inner",)].winner == Origin(kind="default-unknown")
+    assert captured(tree) == {}
+    assert tree[("inner",)].default is UNCAPTURED
 
 
 def test_optional_and_union_dataclass_factories_are_walked():
@@ -95,14 +97,10 @@ def test_optional_and_union_dataclass_factories_are_walked():
         maybe: Inner | None = field(default_factory=Inner)
         either: Inner | str = field(default_factory=Inner)
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {
-        ConfigFieldPath(("maybe", "a")): 1,
-        ConfigFieldPath(("either", "a")): 1,
-    }
-    assert origins[("maybe", "a")].winner == Origin(kind="default")
-    assert origins[("either", "a")].winner == Origin(kind="default")
+    assert captured(tree) == {("maybe", "a"): 1, ("either", "a"): 1}
+    assert tree[("maybe", "a")].default == Captured(1)
 
 
 def test_typing_union_dataclass_factory_is_walked():
@@ -115,15 +113,10 @@ def test_typing_union_dataclass_factory_is_walked():
         maybe: Optional[Inner] = field(default_factory=Inner)  # noqa: UP045
         either: Union[Inner, str] = field(default_factory=Inner)  # noqa: UP007
 
-    defaults, _ = resolve_defaults_with_provenance(Config, {})
-
-    assert defaults == {
-        ConfigFieldPath(("maybe", "a")): 1,
-        ConfigFieldPath(("either", "a")): 1,
-    }
+    assert captured(resolve(Config, {})) == {("maybe", "a"): 1, ("either", "a"): 1}
 
 
-def test_unaccepted_dataclass_factory_is_unknown():
+def test_unaccepted_dataclass_factory_is_uncaptured():
     @dataclass
     class Inner:
         a: int = 1
@@ -136,10 +129,10 @@ def test_unaccepted_dataclass_factory_is_unknown():
     class Config:
         inner: Inner = field(default_factory=cast(Any, Other))
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {}
-    assert origins[("inner",)].winner == Origin(kind="default-unknown")
+    assert captured(tree) == {}
+    assert tree[("inner",)].default is UNCAPTURED
 
 
 def test_given_partial_mapping_records_missing_defaults():
@@ -152,14 +145,14 @@ def test_given_partial_mapping_records_missing_defaults():
     class Config:
         inner: Inner = field(default_factory=Inner)
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {"inner": {"b": "given"}})
+    tree = resolve(Config, {"inner": {"b": "given"}})
 
-    assert defaults == {ConfigFieldPath(("inner", "a")): 1}
-    assert origins[("inner", "a")].winner == Origin(kind="default")
+    assert captured(tree) == {("inner", "a"): 1}
+    assert tree[("inner", "a")].default == Captured(1)
 
 
-def test_given_mapping_finds_dataclass_after_scalar_branch():
-    """Find a dataclass branch even if a scalar comes first."""
+def test_scalar_first_union_default_is_uncaptured():
+    """A scalar-first union cannot replay its dataclass defaults."""
 
     @dataclass
     class Inner:
@@ -171,13 +164,11 @@ def test_given_mapping_finds_dataclass_after_scalar_branch():
         modern: str | Inner = field(default_factory=Inner)
         legacy: Union[str, Inner] = field(default_factory=Inner)  # noqa: UP007
 
-    given = {"modern": {"b": "x"}, "legacy": {"b": "y"}}
-    defaults, _ = resolve_defaults_with_provenance(Config, given)
+    tree = resolve(Config, {"modern": {"b": "x"}, "legacy": {"b": "y"}})
 
-    assert defaults == {
-        ConfigFieldPath(("modern", "a")): 1,
-        ConfigFieldPath(("legacy", "a")): 1,
-    }
+    assert captured(tree) == {}
+    assert tree[("modern",)].default is UNCAPTURED
+    assert tree[("legacy",)].default is UNCAPTURED
 
 
 def test_collection_factory_defaults():
@@ -186,17 +177,13 @@ def test_collection_factory_defaults():
         items: list[int] = field(default_factory=list)
         mapping: dict[str, int] = field(default_factory=dict)
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {
-        ConfigFieldPath(("items",)): [],
-        ConfigFieldPath(("mapping",)): {},
-    }
-    assert origins[("items",)].winner.kind == "default"
-    assert origins[("mapping",)].winner.kind == "default"
+    assert captured(tree) == {("items",): [], ("mapping",): {}}
+    assert tree[("items",)].default == Captured([])
 
 
-def test_opaque_factory_is_omitted_and_flagged():
+def test_opaque_factory_is_uncaptured():
     @dataclass
     class Inner:
         x: int = 1
@@ -206,10 +193,10 @@ def test_opaque_factory_is_omitted_and_flagged():
         inner: Inner = field(default_factory=lambda: Inner(x=9))
         other: int = 2
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
+    tree = resolve(Config, {})
 
-    assert defaults == {ConfigFieldPath(("other",)): 2}
-    assert origins[("inner",)].winner == Origin(kind="default-unknown")
+    assert captured(tree) == {("other",): 2}
+    assert tree[("inner",)].default is UNCAPTURED
 
 
 def test_initvar_default_is_included():
@@ -218,13 +205,7 @@ def test_initvar_default_is_included():
         scale: InitVar[float] = 2.0
         value: float = 1.0
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
-
-    assert defaults == {
-        ConfigFieldPath(("scale",)): 2.0,
-        ConfigFieldPath(("value",)): 1.0,
-    }
-    assert origins[("scale",)].winner.kind == "default"
+    assert captured(resolve(Config, {})) == {("scale",): 2.0, ("value",): 1.0}
 
 
 def test_annotated_metadata_does_not_change_resolution():
@@ -232,10 +213,7 @@ def test_annotated_metadata_does_not_change_resolution():
     class Config:
         a: Annotated[int, "meta"] = 1
 
-    defaults, origins = resolve_defaults_with_provenance(Config, {})
-
-    assert defaults == {ConfigFieldPath(("a",)): 1}
-    assert origins[("a",)].winner.kind == "default"
+    assert captured(resolve(Config, {})) == {("a",): 1}
 
 
 def test_resolved_config_reconstructs_directly():
@@ -244,13 +222,11 @@ def test_resolved_config_reconstructs_directly():
         a: int = 1
         b: str = "test"
 
-    defaults, _ = resolve_defaults_with_provenance(Config, {})
-
-    resolved = {path[0]: value for path, value in defaults.items()}
-    assert from_dict(Config, resolved) == Config()
+    values = {path[0]: value for path, value in captured(resolve(Config, {})).items()}
+    assert from_dict(Config, values) == Config()
 
 
-def test_default_origin_does_not_prune_existing_subtree():
+def test_default_does_not_prune_existing_subtree():
     @dataclass
     class Inner:
         a: int = 1
@@ -263,45 +239,43 @@ def test_default_origin_does_not_prune_existing_subtree():
         inner: Inner = field(default_factory=make_inner)
 
     file_origin = Origin(kind="file", source=Path("config.json"))
-    origins = ProvenanceMap()
-    origins.add(("inner", "b"), file_origin)
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("inner", "b"), 2, file_origin)
 
-    defaults, recorded = resolve_defaults_with_provenance(Config, {}, origins=origins)
+    recorded = resolve(Config, {}, tree=tree)
 
-    assert defaults == {}
     assert recorded[("inner", "b")].origins == (file_origin,)
-    assert ("inner",) not in recorded
+    assert recorded[("inner",)].default is UNCAPTURED
 
 
-def test_default_origin_does_not_create_false_overlap():
+def test_default_does_not_create_false_overlap():
     @dataclass
     class Config:
         output_dir: str = field(default_factory=lambda: ".")
 
     generated = Origin(kind="generated")
-    origins = ProvenanceMap()
-    origins.add(("output_dir",), generated)
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("output_dir",), "results", generated)
 
-    defaults, recorded = resolve_defaults_with_provenance(Config, {}, origins=origins)
+    recorded = resolve(Config, {}, tree=tree)
 
-    assert defaults == {}
     assert recorded[("output_dir",)].origins == (generated,)
+    assert recorded[("output_dir",)].default is None
     recorded.check_overlaps(error=True)
 
 
-def test_empty_collection_default_skipped_on_overlap():
+def test_empty_collection_default_coexists_with_source_child():
     @dataclass
     class Config:
         items: list[int] = field(default_factory=list)
 
-    origins = ProvenanceMap()
-    origins.add(("items", "extra"), Origin(kind="cli"))
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("items", "extra"), 1, Origin(kind="cli"))
 
-    defaults, recorded = resolve_defaults_with_provenance(Config, {}, origins=origins)
+    recorded = resolve(Config, {}, tree=tree)
 
-    assert defaults == {}
-    assert ("items",) not in recorded
-    assert recorded[("items", "extra")].winner.kind == "cli"
+    assert captured(recorded) == {("items",): []}
+    assert recorded[("items", "extra")].origins == (Origin(kind="cli"),)
 
 
 def test_config_flags(settings):
@@ -334,7 +308,7 @@ def test_config_flags(settings):
     assert manifest.typed_config(WithoutOutputDir).a == 1
 
 
-def test_default_unknown_warns_only_with_defaults(settings, monkeypatch):
+def test_uncaptured_default_warns_only_with_defaults(settings, monkeypatch):
     @dataclass
     class Inner:
         x: int = 1

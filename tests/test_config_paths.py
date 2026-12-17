@@ -1,5 +1,7 @@
 """Tests for the config field path parser and writer."""
 
+from pathlib import Path
+
 import pytest
 
 from cordage.exceptions import ConfigConflictError, CordageError, DecodingError, PathParseError
@@ -7,7 +9,7 @@ from cordage.manifest import Manifest
 from cordage.settings import Settings
 from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.nested import nest_items
-from cordage.utils.provenance import ProvenanceEntry, ProvenanceMap
+from cordage.utils.provenance import Captured, Origin, ProvenanceNode
 
 
 @pytest.mark.parametrize(
@@ -92,29 +94,31 @@ def test_parse_format_round_trip():
 
 
 def test_manifest_paths_round_trip():
-    defaults = {
-        ConfigFieldPath.parse("items[0].label"): "inner",
-        ConfigFieldPath.parse(r"by_key.a\.b"): 1,
-    }
-    provenance = ProvenanceMap({ConfigFieldPath.parse("items[0].label"): ProvenanceEntry(())})
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("items",), [{"x": 1}], Origin(kind="file", source=Path("a.json")))
+    tree.assign_default(ConfigFieldPath.parse("items[0].label"), "inner")
+    tree.assign_default(ConfigFieldPath.parse(r'by_key."a.b"'), 1)
     manifest = Manifest(
         function="f",
         settings=Settings(),
         configuration={},
-        defaults=defaults,
-        provenance=provenance,
+        provenance=tree,
     )
 
     loaded = Manifest.from_dict(manifest.to_dict())
 
-    assert loaded.defaults == defaults
-    assert loaded.provenance == provenance
+    assert loaded.provenance == tree
+    assert loaded.provenance[ConfigFieldPath.parse(r'by_key."a.b"')].default == Captured(1)
 
 
-def test_manifest_malformed_path_raises_decoding_error():
+def test_manifest_malformed_provenance_raises_decoding_error():
     manifest = Manifest(function="f", settings=Settings(), configuration={})
     data = manifest.to_dict()
-    data["defaults"] = {"items[-1]": 1}
+    data["provenance"] = {
+        "kind": "mapping",
+        "origins": [],
+        "children": {"bad": {"kind": "unknown"}},
+    }
 
     with pytest.raises(DecodingError):
         Manifest.from_dict(data)

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import cordage
-from cordage.config_resolution import resolve_defaults_with_provenance
+from cordage.config_resolution import resolve_defaults_into_tree
 from cordage.runner import RunContext
 
 
@@ -44,11 +44,10 @@ def test_defaults_warn_and_keep_unresolved_initvar(caplog):
         value: int = 1
 
     with caplog.at_level("WARNING", logger="cordage"):
-        defaults, origins = resolve_defaults_with_provenance(Config, {})
+        tree = resolve_defaults_into_tree(Config, {})
 
     assert "cannot resolve annotation at init_value" in caplog.text
-    assert ("init_value",) in defaults
-    assert ("init_value",) in origins
+    assert tree[("init_value",)].default is not None
 
 
 def test_defaults_warn_with_nested_dotted_path(caplog):
@@ -63,7 +62,7 @@ def test_defaults_warn_with_nested_dotted_path(caplog):
         inner: Inner = dataclasses.field(default_factory=Inner)
 
     with caplog.at_level("WARNING", logger="cordage"):
-        resolve_defaults_with_provenance(Outer, {})
+        resolve_defaults_into_tree(Outer, {})
 
     assert "cannot resolve annotation at inner.value" in caplog.text
 
