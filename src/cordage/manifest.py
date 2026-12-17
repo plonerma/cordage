@@ -20,14 +20,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
-from cordage.exceptions import CordageError, DecodingError, PathParseError
+from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
+from cordage.utils.config_updates import apply_default_updates
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.field_path import ConfigFieldPath
-from cordage.utils.nested import nest_items
-from cordage.utils.provenance import Origin, ProvenanceEntry, ProvenanceMap
+from cordage.utils.provenance import ProvenanceNode
 from cordage.utils.serialization import (
     DROPPED,
     from_dict,
@@ -91,34 +91,6 @@ def load_manifest(path: str | PathLike) -> "Manifest":
     return manifest
 
 
-def _origin_to_dict(origin: Origin) -> dict[str, Any]:
-    """Serialize one origin, converting paths inside lists."""
-    return {
-        "kind": origin.kind,
-        "source": str(origin.source) if origin.source is not None else None,
-        "sha256": origin.sha256,
-    }
-
-
-def _origin_from_dict(data: Mapping[str, Any]) -> Origin:
-    """Rebuild an origin from its serialized form."""
-    source = data.get("source")
-    return Origin(
-        kind=data["kind"],
-        source=Path(source) if source is not None else None,
-        sha256=data.get("sha256"),
-    )
-
-
-def _merge_defaults(target: dict[str, Any], defaults: Mapping[str, Any]) -> None:
-    """Fill missing config values from defaults; supplied values win."""
-    for key, value in defaults.items():
-        if key not in target:
-            target[key] = deepcopy(value)
-        elif isinstance(value, Mapping) and isinstance(target[key], dict):
-            _merge_defaults(target[key], value)
-
-
 @dataclass
 class Manifest(AnnotationsMixin):
     function: str
@@ -141,10 +113,7 @@ class Manifest(AnnotationsMixin):
 
     additional_info: dict = field(default_factory=dict)
 
-    provenance: ProvenanceMap = field(default_factory=ProvenanceMap)
-
-    # values filled from defaults; storage is decided by the writer
-    defaults: dict[ConfigFieldPath, Any] = field(default_factory=dict, repr=False)
+    provenance: ProvenanceNode = field(default_factory=ProvenanceNode.mapping)
 
     # user-editable; persisted to annotations.json
     annotations: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -178,17 +147,13 @@ class Manifest(AnnotationsMixin):
 
     def skipped_fields(self) -> list[ConfigFieldPath]:
         """Paths whose defaults could not be recorded for a rerun."""
-        return [
-            path
-            for path, entry in self.provenance.items()
-            if entry.winner.kind == "default-unknown"
-        ]
+        return self.provenance.unrecorded_defaults()
 
     def config(self, *, include_defaults: bool = True) -> dict[str, Any]:
         """Return a view of the config values used by the run."""
         data = deepcopy(self.configuration)
         if include_defaults:
-            _merge_defaults(data, nest_items(self.defaults.items()))
+            apply_default_updates(data, self.provenance.recorded_defaults())
             for path in self.skipped_fields():
                 logger.warning(
                     "Field '%s' is left to its default factory; "
@@ -237,18 +202,9 @@ class Manifest(AnnotationsMixin):
         data = {
             f.name: to_dict(getattr(self, f.name))
             for f in fields(self)
-            if f.name not in NON_PERSISTED_FIELDS
+            if f.name not in NON_PERSISTED_FIELDS and f.name != "provenance"
         }
-        # dotted keys are JSON-safe; sorted for stable order
-        defaults = {
-            str(path): value
-            for path, value in sorted(self.defaults.items(), key=lambda item: str(item[0]))
-        }
-        data["defaults"] = to_dict(defaults)
-        data["provenance"] = {
-            str(path): {"origins": [_origin_to_dict(origin) for origin in entry.origins]}
-            for path, entry in sorted(self.provenance.items(), key=lambda item: str(item[0]))
-        }
+        data["provenance"] = self.provenance.to_dict()
         return data
 
     @classmethod
@@ -275,25 +231,10 @@ class Manifest(AnnotationsMixin):
             )
             raise DecodingError(msg)
 
-        defaults_data = data.pop("defaults", {})
-        provenance_data = data.pop("provenance", {})
+        provenance_data = data.pop("provenance", None)
         manifest = from_dict(cls, data)
-        try:
-            manifest.defaults = {
-                ConfigFieldPath.parse(path): value for path, value in defaults_data.items()
-            }
-            manifest.provenance = ProvenanceMap(
-                (
-                    ConfigFieldPath.parse(path),
-                    ProvenanceEntry(
-                        tuple(_origin_from_dict(origin) for origin in entry["origins"])
-                    ),
-                )
-                for path, entry in provenance_data.items()
-            )
-        except (AttributeError, KeyError, PathParseError) as exc:
-            msg = f"Malformed manifest defaults or provenance: {exc}"
-            raise DecodingError(msg) from exc
+        if provenance_data is not None:
+            manifest.provenance = ProvenanceNode.from_dict(provenance_data)
         return manifest
 
     def save(self) -> None:

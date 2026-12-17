@@ -12,7 +12,8 @@ from typing import Any, Literal, overload
 
 from cordage.exceptions import SeriesSpecError
 from cordage.type_defs import TrialIndices, TrialIndicesEntry
-from cordage.utils.nested import flattened_items, nest_items
+from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.flattening import flattened_items, nest_items
 
 # A series spec is a list of per-trial config updates, a (possibly
 # nested) dict mapping keys to lists of values, or None.
@@ -27,7 +28,7 @@ def normalize_series_spec(series_spec: SeriesSpec) -> SeriesSpec:
     """
     if isinstance(series_spec, list):
         # Copy leaves: nest_items keeps values by reference.
-        return [nest_items(flattened_items(deepcopy(update), sep=".")) for update in series_spec]
+        return [nest_items(deepcopy(update).items()) for update in series_spec]
     return series_spec
 
 
@@ -73,7 +74,7 @@ def iter_trial_updates(spec: SeriesSpec) -> Iterator[dict]:
     elif isinstance(spec, list):
         yield from spec
     else:
-        flattened = list(flattened_items(spec, sep="."))
+        flattened = list(flattened_items(spec))
         keys = [key for key, _ in flattened]
         values = [value for _, value in flattened]
         for update_values in product(*values):
@@ -111,8 +112,8 @@ def changing_fields(spec: SeriesSpec, sep: str | None = None) -> set[tuple[str, 
         return keys
 
     for update in updates:
-        for k, _ in flattened_items(update, sep=sep):
-            keys.add(k)
+        for k, _ in flattened_items(update):
+            keys.add(ConfigFieldPath(k).format() if sep is not None else k)
 
     return keys
 

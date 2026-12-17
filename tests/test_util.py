@@ -5,7 +5,7 @@ import pytest
 from config_classes import SimpleConfig as Config
 
 import cordage
-from cordage.utils.nested import nest_items
+from cordage.utils.flattening import nest_items
 from cordage.utils.serialization import from_file, to_file
 
 
@@ -108,6 +108,12 @@ def test_nest_items_scalar_blocking_dotted_key_raises():
     """A scalar where a dotted key needs a mapping is an error."""
     with pytest.raises(cordage.exceptions.ConfigConflictError):
         nest_items([("alpha", 5), ("alpha.a", 1)])
+
+
+def test_nest_items_present_none_blocks_dotted_key():
+    """A present None is a scalar value, not an absent key."""
+    with pytest.raises(cordage.exceptions.ConfigConflictError):
+        nest_items([("alpha", None), ("alpha.a", 1)])
 
 
 def test_write_to_directory_raises_cordage_error(tmp_path):

@@ -260,8 +260,8 @@ class RunContext:
         """Build and return an experiment from merged inputs."""
         record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
 
-        defaults, resolved_origins = resolve_defaults_with_provenance(
-            self.main_config_cls, inputs.base_config, origins=inputs.origins
+        resolved_origins = resolve_defaults_with_provenance(
+            self.main_config_cls, inputs.base_config, provenance=inputs.origins
         )
 
         series_kw: dict[str, Any] = {}
@@ -278,7 +278,6 @@ class RunContext:
             status=Status.PENDING,
             additional_info=additional_info,
             provenance=resolved_origins,
-            defaults=defaults,
             **series_kw,
         )
 

@@ -7,6 +7,7 @@ from config_classes import NestedConfig, SimpleConfig
 
 import cordage
 from cordage.utils.log import logger
+from cordage.utils.provenance import Origin
 
 
 @pytest.mark.timeout(1)
@@ -50,16 +51,17 @@ def test_defaults_and_provenance_round_trip(settings):
     loaded = cordage.load(trial.output_dir)
 
     assert loaded.manifest_version == 2
-    assert loaded.defaults == trial.manifest.defaults
     assert loaded.provenance == trial.manifest.provenance
     assert loaded.config() == trial.manifest.config()
     assert loaded.resolved_complete is True
     assert loaded.skipped_fields() == []
+    assert loaded.provenance[("inner", "a")].origins == (Origin.default(Inner, "a", "literal"),)
+    assert loaded.provenance[("other",)].origins == (Origin.default(Config, "other", "literal"),)
 
     data = json.loads((trial.output_dir / "cordage.json").read_text())
-    assert list(data["defaults"]) == sorted(data["defaults"])
-    assert list(data["provenance"]) == sorted(data["provenance"])
-    assert all(isinstance(key, str) for key in data["defaults"])
+    assert data["provenance"]["kind"] == "mapping"
+    assert list(data["provenance"]["children"]) == sorted(data["provenance"]["children"])
+    assert "defaults" not in data
 
 
 def test_loaded_default_unknown_warns_only_with_defaults(settings, monkeypatch):
@@ -141,6 +143,70 @@ def test_rerun_reproduces_values_after_default_change(settings, tmp_path):
 
     assert typed.a == 1
     assert typed.label == "original"
+
+
+def test_list_of_dataclass_defaults_round_trip(settings, tmp_path):
+    @dataclass
+    class Item:
+        x: int = 0
+        label: str = "inner"
+
+    @dataclass
+    class Config:
+        items: list[Item] = field(default_factory=list)
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"items": [{"x": 4}]}))
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[str(config_path)], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert trial.manifest.config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.derive_config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.resolved_complete is True
+    assert loaded.skipped_fields() == []
+
+
+def test_rerun_of_list_defaults_keeps_original_values(settings, tmp_path):
+    @dataclass
+    class Item:
+        x: int = 0
+        label: str = "original"
+
+    @dataclass
+    class Config:
+        items: list[Item] = field(default_factory=list)
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"items": [{"x": 4}]}))
+
+    def original(config: Config):
+        pass
+
+    trial = cordage.run(original, args=[str(config_path)], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    @dataclass
+    class ChangedItem:
+        x: int = 0
+        label: str = "changed"
+
+    @dataclass
+    class ChangedConfig:
+        items: list[ChangedItem] = field(default_factory=list)
+
+    def changed(config: ChangedConfig):
+        pass
+
+    rerun_path = tmp_path / "rerun.json"
+    rerun_path.write_text(json.dumps(loaded.derive_config()))
+    rerun = cordage.run(changed, args=[str(rerun_path)], settings=settings)
+
+    assert rerun.manifest.typed_config(ChangedConfig).items[0].label == "original"
 
 
 def test_trial_series_loading(settings, resources_path, capsys):

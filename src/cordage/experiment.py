@@ -16,6 +16,7 @@ from typing import (
     overload,
 )
 
+from cordage.config_resolution.defaults import resolve_defaults_with_provenance
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest
 from cordage.series_spec import (
@@ -30,8 +31,10 @@ from cordage.series_spec import (
 )
 from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
+from cordage.utils.config_updates import apply_updates
+from cordage.utils.flattening import flattened_items
 from cordage.utils.log import logger
-from cordage.utils.provenance import Origin, ProvenanceMap
+from cordage.utils.provenance import Origin
 
 try:
     import colorlog
@@ -346,8 +349,8 @@ class Trial(Experiment[ConfigClass]):
 
     def start(self) -> None:
         super().start()
-        for name, entry in self.manifest.provenance.items():
-            source = entry.source_overwritten_by_series
+        for name, node in self.manifest.provenance.walk():
+            source = node.overwritten_source()
             if source is None:
                 continue
             log = logger.warning if source.kind == "cli" else logger.info
@@ -485,8 +488,7 @@ class Series(Experiment[ConfigClass]):
             "annotations": {},
             "status": Status.UNKNOWN,
             "parent_dir": None,
-            "provenance": ProvenanceMap(self.manifest.provenance),
-            "defaults": dict(self.manifest.defaults),
+            "provenance": self.manifest.provenance.copy(),
             **kw,
         }
 
@@ -503,12 +505,12 @@ class Series(Experiment[ConfigClass]):
         return trial
 
     def make_all_trials(self) -> None:
-        base_provenance = ProvenanceMap(self.manifest.provenance)
+        base_provenance = self.manifest.provenance
         if self.series_spec is None:
             # single trial experiment
             logger.debug("Configuration yields a single experiment.")
             single_trial = self.make_trial(
-                configuration=self.base_config, provenance=ProvenanceMap(base_provenance)
+                configuration=self.base_config, provenance=base_provenance.copy()
             )
             single_trial.annotations = self.annotations
 
@@ -525,16 +527,20 @@ class Series(Experiment[ConfigClass]):
             self.trials = []
 
             for i, trial_update in enumerate(self.get_trial_updates(), start=1):
+                updates = list(flattened_items(trial_update))
                 trial = self.make_trial(
                     configuration=deepcopy(self.base_config),
                     additional_info={"trial_index": i},
-                    provenance=ProvenanceMap(base_provenance),
+                    provenance=base_provenance.copy(),
                 )
-                trial.manifest.provenance.apply_source(
-                    config=trial.manifest.configuration,
-                    update=trial_update,
-                    origin=Origin(kind="series"),
-                )
+                apply_updates(trial.manifest.configuration, updates)
+                trial.manifest.provenance.record_source_batch(updates, Origin(kind="series"))
+                if self.config_cls is not None:
+                    resolve_defaults_with_provenance(
+                        self.config_cls,
+                        trial.manifest.configuration,
+                        provenance=trial.manifest.provenance,
+                    )
                 self.trials.append(trial)
 
     def __iter__(self) -> Iterator[Trial]:

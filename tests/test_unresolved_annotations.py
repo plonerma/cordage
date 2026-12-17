@@ -44,11 +44,10 @@ def test_defaults_warn_and_keep_unresolved_initvar(caplog):
         value: int = 1
 
     with caplog.at_level("WARNING", logger="cordage"):
-        defaults, origins = resolve_defaults_with_provenance(Config, {})
+        provenance = resolve_defaults_with_provenance(Config, {})
 
     assert "cannot resolve annotation at init_value" in caplog.text
-    assert ("init_value",) in defaults
-    assert ("init_value",) in origins
+    assert provenance[("init_value",)].default is not None
 
 
 def test_defaults_warn_with_nested_dotted_path(caplog):

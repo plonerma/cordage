@@ -10,8 +10,9 @@ from itertools import combinations, product
 import pytest
 
 from cordage import series_spec
-from cordage.exceptions import SeriesSpecError
-from cordage.utils.nested import flattened_items
+from cordage.exceptions import ConfigConflictError, SeriesSpecError
+from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.flattening import flattened_items
 
 _LEAVES = [[1], [1, 2], [1, 2, 3]]
 _KEYS = ("a", "b")
@@ -63,7 +64,7 @@ def test_iter_trial_updates_empty_specs():
 
 def test_changing_fields_matches_flattened_keys():
     for spec in ALL_SPECS:
-        expected = {k for k, _ in flattened_items(spec, sep=".")}
+        expected = {ConfigFieldPath(k).format() for k, _ in flattened_items(spec)}
         assert series_spec.changing_fields(spec, sep=".") == expected
 
 
@@ -113,6 +114,11 @@ def test_normalize_series_spec_nests_dotted_keys():
     assert series_spec.normalize_series_spec([{"a.b": 1, "c": 2}]) == [{"a": {"b": 1}, "c": 2}]
     assert series_spec.normalize_series_spec({"a.b": [1, 2]}) == {"a.b": [1, 2]}
     assert series_spec.normalize_series_spec(None) is None
+
+
+def test_normalize_series_spec_rejects_present_none_with_dotted_child():
+    with pytest.raises(ConfigConflictError):
+        series_spec.normalize_series_spec([{"a": None, "a.b": 1}])
 
 
 def test_normalized_series_spec_owns_its_leaves():

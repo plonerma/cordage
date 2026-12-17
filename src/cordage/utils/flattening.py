@@ -1,14 +1,12 @@
-"""Helpers for working with nested dictionaries."""
+"""Flatten and unflatten config paths over nested dictionaries."""
 
 from collections.abc import Generator, Iterable, Mapping
-from typing import (
-    Any,
-    Literal,
-    overload,
-)
+from typing import Any
 
 from cordage.exceptions import ConfigConflictError, PathParseError
 from cordage.utils.field_path import ConfigFieldPath
+
+_ABSENT = object()
 
 
 def _path_parts(key: str | tuple[Any, ...]) -> tuple[Any, ...]:
@@ -26,57 +24,19 @@ def _path_text(parts: tuple[Any, ...]) -> str:
         return ".".join(str(part) for part in parts)
 
 
-@overload
-def _render_key(parts: tuple[Any, ...], sep: None) -> tuple[Any, ...]: ...
-
-
-@overload
-def _render_key(parts: tuple[Any, ...], sep: str) -> str: ...
-
-
-def _render_key(parts: tuple[Any, ...], sep: str | None) -> str | tuple[Any, ...]:
-    """Render flattened path segments in the requested form."""
-    if sep is None:
-        return parts
-    if sep == ".":
-        return _path_text(parts)
-    return sep.join(str(part) for part in parts)
-
-
-# no separator
-@overload
 def flattened_items(
-    nested_dict: dict[Any, Any], *, sep: Literal[None] = None, prefix: tuple[Any, ...] = ()
-) -> Generator[tuple[tuple[Any, ...], Any], None, None]: ...
-
-
-# separator given
-@overload
-def flattened_items(
-    nested_dict: dict[Any, Any], *, sep: str, prefix: tuple[Any, ...] = ()
-) -> Generator[tuple[str, Any], None, None]: ...
-
-
-def flattened_items(
-    nested_dict: dict,
+    nested_dict: dict[Any, Any],
     *,
-    sep: str | None = None,
     prefix: tuple[Any, ...] = (),
-) -> Generator[tuple[str, Any] | tuple[tuple[Any, ...], Any], None, None]:
-    """Iter over all items in a nested dictionary."""
+) -> Generator[tuple[tuple[Any, ...], Any], None, None]:
+    """Iter over all items in a nested dictionary as typed paths."""
     for k, v in nested_dict.items():
         flat_k: tuple[Any, ...] = (*prefix, *_path_parts(k))
 
         if isinstance(v, dict):
-            for ik, iv in flattened_items(v, prefix=flat_k):
-                if sep is None:
-                    yield ik, iv
-                else:
-                    yield _render_key(ik, sep), iv
-        elif sep is None:
-            yield flat_k, v
+            yield from flattened_items(v, prefix=flat_k)
         else:
-            yield _render_key(flat_k, sep), v
+            yield flat_k, v
 
 
 def _set_nested(
@@ -107,8 +67,8 @@ def _set_nested(
 
     node = target
     for i, part in enumerate(parts[:-1]):
-        child = node.get(part)
-        if child is None:
+        child = node.get(part, _ABSENT)
+        if child is _ABSENT:
             child = {}
             node[part] = child
         elif not isinstance(child, dict):
@@ -118,9 +78,9 @@ def _set_nested(
         node = child
 
     leaf = parts[-1]
-    existing = node.get(leaf)
+    existing = node.get(leaf, _ABSENT)
     if isinstance(value, Mapping):
-        if existing is not None and not isinstance(existing, dict):
+        if existing is not _ABSENT and not isinstance(existing, dict):
             msg = f"Cannot set '{path}' to a mapping: a scalar already exists there."
             raise ConfigConflictError(msg)
         container = existing if isinstance(existing, dict) else {}
