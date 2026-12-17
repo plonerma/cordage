@@ -328,7 +328,7 @@ def test_present_none_is_a_value_and_blocks_deeper_paths():
         tree.assign_source(("a", "b"), 1, Origin(kind="api"))
 
 
-def test_non_string_mapping_keys_are_skipped_in_skeleton():
+def test_non_string_mapping_keys_are_skipped_in_empty_tree():
     tree = ProvenanceNode.mapping()
     tree.assign_source(("m",), {1: "a", "b": 2}, Origin(kind="cli"))
     assert set(tree[("m",)].children) == {"b"}

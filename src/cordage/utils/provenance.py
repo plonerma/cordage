@@ -3,7 +3,7 @@
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal, TypeAlias, get_args
 
 from cordage.exceptions import ConfigConflictError, DecodingError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
@@ -29,45 +29,41 @@ class Origin:
             return f"file:{self.source}"
         return self.kind
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize one origin, converting its path to a string."""
+        return {
+            "kind": self.kind,
+            "source": str(self.source) if self.source is not None else None,
+            "sha256": self.sha256,
+        }
 
-ORIGIN_KINDS = ("default", "file", "cli", "api", "series", "generated")
-
-
-def _origin_to_dict(origin: Origin) -> dict[str, Any]:
-    """Serialize one origin, converting its path to a string."""
-    return {
-        "kind": origin.kind,
-        "source": str(origin.source) if origin.source is not None else None,
-        "sha256": origin.sha256,
-    }
-
-
-def _origin_from_dict(data: Any) -> Origin:
-    """Rebuild and validate one origin."""
-    if not isinstance(data, Mapping):
-        msg = "An origin must be an object."
-        raise DecodingError(msg)
-    kind = data.get("kind")
-    if kind not in ORIGIN_KINDS:
-        msg = f"Invalid origin kind: {kind!r}."
-        raise DecodingError(msg)
-    source = data.get("source")
-    if source is not None and not isinstance(source, str):
-        msg = f"Invalid origin source: {source!r}."
-        raise DecodingError(msg)
-    sha256 = data.get("sha256")
-    if sha256 is not None and not isinstance(sha256, str):
-        msg = f"Invalid origin sha256: {sha256!r}."
-        raise DecodingError(msg)
-    try:
-        return Origin(
-            kind=kind,
-            source=Path(source) if source is not None else None,
-            sha256=sha256,
-        )
-    except AssertionError as exc:
-        msg = f"Invalid origin record: {data!r}."
-        raise DecodingError(msg) from exc
+    @classmethod
+    def from_dict(cls, data: Any) -> "Origin":
+        """Rebuild and validate one origin."""
+        if not isinstance(data, Mapping):
+            msg = "An origin must be an object."
+            raise DecodingError(msg)
+        kind = data.get("kind")
+        if kind not in get_args(OriginKind):
+            msg = f"Invalid origin kind: {kind!r}."
+            raise DecodingError(msg)
+        source = data.get("source")
+        if source is not None and not isinstance(source, str):
+            msg = f"Invalid origin source: {source!r}."
+            raise DecodingError(msg)
+        sha256 = data.get("sha256")
+        if sha256 is not None and not isinstance(sha256, str):
+            msg = f"Invalid origin sha256: {sha256!r}."
+            raise DecodingError(msg)
+        try:
+            return cls(
+                kind=kind,
+                source=Path(source) if source is not None else None,
+                sha256=sha256,
+            )
+        except AssertionError as exc:
+            msg = f"Invalid origin record: {data!r}."
+            raise DecodingError(msg) from exc
 
 
 NodeKind = Literal["mapping", "sequence", "value"]
@@ -168,13 +164,30 @@ class ProvenanceNode:
             None,
         )
 
-    def _child(self, token: str | int) -> "ProvenanceNode | None":
-        """Return the child at one path token, or None when absent."""
+    def _child(self, token: str | int, *, create: bool = False) -> "ProvenanceNode | None":
+        """Return one child, creating a mapping node on request."""
         if isinstance(token, str):
-            return self.children.get(token) if self.kind == "mapping" else None
+            if self.kind != "mapping":
+                return None
+            child = self.children.get(token)
+            if child is None and create:
+                child = ProvenanceNode.mapping()
+                self.children[token] = child
+            return child
         if self.kind != "sequence" or token < 0 or token >= len(self.elements):
             return None
         return self.elements[token]
+
+    def _require_child(self, token: str | int) -> "ProvenanceNode":
+        """Navigate one token, creating nodes; raise when absent."""
+        child = self._child(token, create=True)
+        if child is None:
+            if isinstance(token, int):
+                msg = f"Invalid sequence index {token} in a provenance path."
+            else:
+                msg = f"Cannot navigate {token!r} on a {self.kind} provenance node."
+            raise ConfigConflictError(msg)
+        return child
 
     def get(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
         """Navigate to an explicit node; return None when absent."""
@@ -223,17 +236,17 @@ class ProvenanceNode:
         )
 
     @staticmethod
-    def _skeleton(value: Any) -> "ProvenanceNode":
-        """Build a node shape without origins for a supplied value."""
+    def _build_empty_tree(value: Any) -> "ProvenanceNode":
+        """Build an empty node tree mirroring a supplied value."""
         if isinstance(value, Mapping):
             children = {
-                key: ProvenanceNode._skeleton(item)
+                key: ProvenanceNode._build_empty_tree(item)
                 for key, item in value.items()
                 if isinstance(key, str)
             }
             return ProvenanceNode.mapping(children=children)
         if isinstance(value, (list, tuple)):
-            elements = [ProvenanceNode._skeleton(item) for item in value]
+            elements = [ProvenanceNode._build_empty_tree(item) for item in value]
             return ProvenanceNode.sequence(elements=elements)
         return ProvenanceNode.value()
 
@@ -256,53 +269,9 @@ class ProvenanceNode:
             msg = "Default origins must be assigned with assign_default()."
             raise InvalidValueError(msg)
         node = self
-        for token in tokens[:-1]:
-            if isinstance(token, str):
-                if node.kind != "mapping":
-                    msg = f"Cannot navigate {token!r} on a {node.kind} provenance node."
-                    raise ConfigConflictError(msg)
-                child = node.children.get(token)
-                if child is None:
-                    child = ProvenanceNode.mapping()
-                    node.children[token] = child
-                node = child
-            else:
-                if node.kind != "sequence" or token < 0 or token >= len(node.elements):
-                    msg = f"Invalid sequence index {token} in a provenance path."
-                    raise ConfigConflictError(msg)
-                child = node.elements[token]
-                if child is None:
-                    msg = f"Sequence index {token} has no node."
-                    raise ConfigConflictError(msg)
-                node = child
-        self._assign_value(node, tokens[-1], value, origin)
-
-    def _assign_value(
-        self,
-        node: "ProvenanceNode",
-        token: str | int,
-        value: Any,
-        origin: Origin,
-    ) -> None:
-        """Assign a value at one path token."""
-        if isinstance(token, str):
-            if node.kind != "mapping":
-                msg = f"Cannot assign mapping key {token!r} on a {node.kind} node."
-                raise ConfigConflictError(msg)
-            child = node.children.get(token)
-            if child is None:
-                child = ProvenanceNode.mapping()
-                node.children[token] = child
-            self._assign_whole(child, value, origin)
-            return
-        if node.kind != "sequence" or token < 0 or token >= len(node.elements):
-            msg = f"Invalid sequence index {token} in a provenance path."
-            raise ConfigConflictError(msg)
-        element = node.elements[token]
-        if element is None:
-            msg = f"Sequence index {token} has no node."
-            raise ConfigConflictError(msg)
-        self._assign_whole(element, value, origin)
+        for token in tokens:
+            node = node._require_child(token)
+        self._assign_whole(node, value, origin)
 
     def _assign_whole(
         self,
@@ -319,7 +288,7 @@ class ProvenanceNode:
             if value:
                 for key, item in value.items():
                     if isinstance(key, str):
-                        self._assign_value(node, key, item, origin)
+                        self._assign_whole(node._require_child(key), item, origin)
                 return
         node.origins += (origin,)
         node.clear_subtree()
@@ -327,7 +296,7 @@ class ProvenanceNode:
             node.kind = "mapping"
         elif isinstance(value, (list, tuple)):
             node.kind = "sequence"
-            node.elements = [ProvenanceNode._skeleton(item) for item in value]
+            node.elements = [ProvenanceNode._build_empty_tree(item) for item in value]
         else:
             node.kind = "value"
 
@@ -359,21 +328,9 @@ class ProvenanceNode:
         """Navigate to a default node, creating mapping nodes."""
         node = self
         for token in tokens:
-            if isinstance(token, str):
-                if node.kind != "mapping":
-                    return None
-                child = node.children.get(token)
-                if child is None:
-                    child = ProvenanceNode.mapping()
-                    node.children[token] = child
-                node = child
-            else:
-                if node.kind != "sequence" or token < 0 or token >= len(node.elements):
-                    return None
-                child = node.elements[token]
-                if child is None:
-                    return None
-                node = child
+            node = node._child(token, create=True)
+            if node is None:
+                return None
         return node
 
     def assign_default(self, path: ConfigFieldPathLike, value: Any) -> bool:
@@ -392,7 +349,7 @@ class ProvenanceNode:
         """Serialize the node tree to nested JSON data."""
         data: dict[str, Any] = {
             "kind": self.kind,
-            "origins": [_origin_to_dict(origin) for origin in self.origins],
+            "origins": [origin.to_dict() for origin in self.origins],
         }
         if self.kind == "mapping":
             data["children"] = {
@@ -422,7 +379,7 @@ class ProvenanceNode:
         if not isinstance(origins_data, list):
             msg = "Provenance node origins must be an array."
             raise DecodingError(msg)
-        origins = tuple(_origin_from_dict(item) for item in origins_data)
+        origins = tuple(Origin.from_dict(item) for item in origins_data)
         children_data = data.get("children")
         children: dict[str, ProvenanceNode] = {}
         elements: list[ProvenanceNode | None] = []
