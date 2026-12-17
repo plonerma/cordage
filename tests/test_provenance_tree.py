@@ -184,18 +184,6 @@ def test_nodes_traversal_is_deterministic_and_skips_absent_positions():
     assert all(node is not None for _, node in tree.nodes())
 
 
-def test_clear_subtree_keeps_own_origins_and_default():
-    tree = ProvenanceNode.mapping(
-        origins=(Origin(kind="cli"),),
-        children={"a": ProvenanceNode.value()},
-        default=Captured("x"),
-    )
-    tree.clear_subtree()
-    assert tree.children == {}
-    assert tree.origins == (Origin(kind="cli"),)
-    assert tree.default == Captured("x")
-
-
 def test_copy_is_structurally_equal_but_independent():
     tree = ProvenanceNode.mapping(
         origins=(Origin(kind="cli"),),

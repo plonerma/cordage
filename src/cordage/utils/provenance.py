@@ -227,10 +227,6 @@ class ProvenanceNode:
         for key in sorted(self.children):
             yield from self.children[key]._walk(ConfigFieldPath((*path, key)))
 
-    def clear_subtree(self) -> None:
-        """Drop descendants, keeping this node's origins and default."""
-        self.children.clear()
-
     def assign_source(
         self,
         path: ConfigFieldPathLike,
@@ -293,16 +289,9 @@ class ProvenanceNode:
                         self._merge_or_replace(node._require_child(key), item, origin)
                 return
         node.origins += (origin,)
-        node.clear_subtree()
-        if isinstance(value, Mapping):
-            node.kind = "mapping"
-        elif isinstance(value, (list, tuple)):
-            node.kind = "sequence"
-            node.children = {
-                index: ProvenanceNode._build_empty_tree(item) for index, item in enumerate(value)
-            }
-        else:
-            node.kind = "value"
+        replacement = self._build_empty_tree(value)
+        node.kind = replacement.kind
+        node.children = replacement.children
 
     def apply_source(
         self,
