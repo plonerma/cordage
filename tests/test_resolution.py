@@ -3,13 +3,16 @@
 from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Any, Optional, Union, cast
+from typing import Annotated, Any, ClassVar, Optional, Union, cast
 
 import cordage
 from cordage.config_resolution import resolve_defaults_with_provenance
 from cordage.utils.log import logger
 from cordage.utils.provenance import UNCAPTURED, Captured, Origin, ProvenanceNode
 from cordage.utils.serialization import from_dict
+
+# A module-level alias named like a ClassVar, but an ordinary type.
+ClassVarValue = float
 
 
 def resolve(cls, given, *, provenance=None) -> ProvenanceNode:
@@ -168,6 +171,54 @@ def test_given_partial_mapping_records_missing_defaults():
     assert provenance[("inner", "a")].origins == (default_origin(Inner, "a", "literal"),)
 
 
+def test_given_mapping_defaults_include_the_dict_key():
+    @dataclass
+    class Inner:
+        a: int = 1
+        b: str = "inner"
+
+    @dataclass
+    class Config:
+        by_key: dict[str, Inner] = field(default_factory=dict)
+
+    provenance = resolve(Config, {"by_key": {"k": {"a": 5}}})
+
+    assert recorded_defaults(provenance) == {("by_key", "k", "b"): "inner"}
+    assert provenance[("by_key", "k", "b")].origins == (default_origin(Inner, "b", "literal"),)
+
+
+def test_given_nested_mapping_defaults_include_all_keys():
+    @dataclass
+    class Inner:
+        a: int = 1
+        b: str = "inner"
+
+    @dataclass
+    class Config:
+        by_key: dict[str, dict[str, Inner]] = field(default_factory=dict)
+
+    provenance = resolve(Config, {"by_key": {"outer": {"inner": {"a": 5}}}})
+
+    assert recorded_defaults(provenance) == {("by_key", "outer", "inner", "b"): "inner"}
+
+
+def test_given_non_string_dict_keys_are_skipped():
+    """Only string mapping keys can be recorded."""
+
+    @dataclass
+    class Inner:
+        a: int = 1
+        b: str = "inner"
+
+    @dataclass
+    class Config:
+        by_key: dict[int, Inner] = field(default_factory=dict)
+
+    provenance = resolve(Config, {"by_key": {1: {"a": 5}}})
+
+    assert recorded_defaults(provenance) == {}
+
+
 def test_scalar_first_union_default_is_unrecorded():
     """A scalar-first union cannot replay its dataclass defaults."""
 
@@ -229,6 +280,34 @@ def test_initvar_default_is_included():
         value: float = 1.0
 
     provenance = resolve(Config, {})
+    assert recorded_defaults(provenance) == {("scale",): 2.0, ("value",): 1.0}
+    assert provenance[("scale",)].origins == (default_origin(Config, "scale", "initvar"),)
+
+
+def test_classvar_is_not_treated_as_a_config_field():
+    """A ClassVar is excluded even when quoted."""
+
+    @dataclass
+    class Config:
+        counter: "ClassVar[int]" = 0
+        value: int = 1
+
+    provenance = resolve(Config, {})
+
+    assert recorded_defaults(provenance) == {("value",): 1}
+    assert provenance.node_at(("counter",)) is None
+
+
+def test_initvar_with_classvar_named_alias_is_included():
+    """InitVars are classified from the resolved annotation."""
+
+    @dataclass
+    class Config:
+        scale: "InitVar[ClassVarValue]" = 2.0
+        value: float = 1.0
+
+    provenance = resolve(Config, {})
+
     assert recorded_defaults(provenance) == {("scale",): 2.0, ("value",): 1.0}
     assert provenance[("scale",)].origins == (default_origin(Config, "scale", "initvar"),)
 
