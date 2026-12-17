@@ -19,6 +19,7 @@ from docstring_parser import parse as parse_docstring
 from cordage.exceptions import InvalidValueError
 from cordage.settings import Settings
 from cordage.trial_index import match_trial_range
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.log import logger
 from cordage.utils.type_resolution import resolve_type_annotations
 
@@ -142,7 +143,9 @@ class CordageArgumentParser(ArgumentParser):
             self.config_group.add_argument(
                 f"--{arg_name}", type=Path, default=SUPPRESS, help=help, metavar="PATH"
             )
-            return self.add_config_field_options(arg_type, prefix=arg_name, visited=visited)
+            return self.add_config_field_options(
+                arg_type, prefix=ConfigFieldPath.parse(arg_name), visited=visited
+            )
 
         # Look the fields annotation to determine which type of argument
         # to add
@@ -229,7 +232,7 @@ class CordageArgumentParser(ArgumentParser):
         self,
         config_cls: type["DataclassInstance"],
         *,
-        prefix: str | None = None,
+        prefix: ConfigFieldPath | None = None,
         visited: frozenset = frozenset(),
     ) -> None:
         """Add one CLI option per field of the (nested) config class.
@@ -268,11 +271,9 @@ class CordageArgumentParser(ArgumentParser):
             ):
                 continue
 
-            # Set prefixed argument name
-            if prefix is not None:
-                arg_name = f"{prefix}.{field.name}"
-            else:
-                arg_name = field.name
+            # Set prefixed argument name through the shared path writer
+            tokens = (*prefix, field.name) if prefix is not None else (field.name,)
+            arg_name = ConfigFieldPath(tokens).format()
 
             # Retrieve help text
             help_text = field.metadata.get("help", param_doc.get(field.name, ""))

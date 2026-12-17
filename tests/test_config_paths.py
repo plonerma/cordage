@@ -1,15 +1,30 @@
 """Tests for the config field path parser and writer."""
 
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from cordage.config_resolution import ConfigSource, load_config_sources, merge_config_sources
 from cordage.exceptions import ConfigConflictError, CordageError, DecodingError, PathParseError
 from cordage.manifest import Manifest
+from cordage.runner import RunContext
+from cordage.series_spec import iter_trial_updates, normalize_series_spec
 from cordage.settings import Settings
 from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Captured, Origin, ProvenanceNode
+
+
+@dataclass
+class _InnerConfig:
+    label: str = "x"
+
+
+@dataclass
+class _NestedConfig:
+    inner: _InnerConfig = field(default_factory=_InnerConfig)
 
 
 @pytest.mark.parametrize(
@@ -128,3 +143,70 @@ def test_user_keys_use_the_path_grammar():
     assert nest_items([(r"by_key.a\.b", 1)]) == {"by_key": {"a.b": 1}}
     with pytest.raises(ConfigConflictError):
         nest_items([("items[0]", 1)])
+
+
+def test_config_file_keys_use_the_path_grammar(settings, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({r"by_key.a\.b": 1, r"by_key.a\[0\]": 2}))
+
+    inputs = merge_config_sources(
+        load_config_sources([path], settings=settings), settings=settings
+    )
+
+    assert inputs.base_config == {"by_key": {"a.b": 1, "a[0]": 2}}
+    file_origin = Origin(kind="file", source=path)
+    assert inputs.origins[("by_key", "a.b")].last_origin == file_origin
+    assert inputs.origins[("by_key", "a[0]")].last_origin == file_origin
+
+
+def test_cli_destinations_use_the_path_grammar(settings):
+    def func(config: _NestedConfig):
+        pass
+
+    experiment = RunContext(func, settings=settings).parse_args(["--inner.label", "parsed"])
+
+    assert experiment.manifest.configuration == {"inner": {"label": "parsed"}}
+    assert experiment.manifest.provenance[("inner", "label")].last_origin == Origin(kind="cli")
+
+
+def test_programmatic_keys_use_the_path_grammar(settings):
+    def func(config: _NestedConfig):
+        pass
+
+    trial = RunContext(func, settings=settings).from_configuration({r"by_key.a\.b": 1})
+
+    assert trial.manifest.configuration == {"by_key": {"a.b": 1}}
+    assert trial.manifest.provenance[("by_key", "a.b")].last_origin == Origin(kind="api")
+
+
+def test_series_spec_keys_use_the_path_grammar():
+    assert normalize_series_spec([{r"by_key.a\.b": 1}]) == [{"by_key": {"a.b": 1}}]
+    assert list(iter_trial_updates({"by_key": {r"a\.b": [1]}})) == [{"by_key": {"a.b": 1}}]
+
+
+@pytest.mark.parametrize("kind", ["file", "cli", "api"])
+def test_source_malformed_user_key_raises(kind, settings):
+    origin = Origin(kind=kind, source=Path("config.json")) if kind == "file" else Origin(kind=kind)
+
+    with pytest.raises(PathParseError):
+        ConfigSource.from_data({"items[-1]": 1}, origin, settings=settings)
+
+
+def test_config_file_malformed_key_raises(settings, tmp_path):
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({"items[-1]": 1}))
+
+    with pytest.raises(PathParseError):
+        load_config_sources([path], settings=settings)
+
+
+def test_series_spec_malformed_key_raises():
+    with pytest.raises(PathParseError):
+        normalize_series_spec([{"items[-1]": 1}])
+
+
+def test_diagnostics_render_typed_paths_with_the_writer():
+    with pytest.raises(ConfigConflictError) as exc:
+        nest_items([(("by_key", "a.b"), 1), (("by_key", "a.b"), 2)])
+
+    assert r"by_key.a\.b" in str(exc.value)
