@@ -30,6 +30,46 @@ class Origin:
         return self.kind
 
 
+ORIGIN_KINDS = ("default", "file", "cli", "api", "series", "generated", "default-unknown")
+
+
+def _origin_to_dict(origin: Origin) -> dict[str, Any]:
+    """Serialize one origin, converting its path to a string."""
+    return {
+        "kind": origin.kind,
+        "source": str(origin.source) if origin.source is not None else None,
+        "sha256": origin.sha256,
+    }
+
+
+def _origin_from_dict(data: Any) -> Origin:
+    """Rebuild and validate one origin."""
+    if not isinstance(data, Mapping):
+        msg = "An origin must be an object."
+        raise DecodingError(msg)
+    kind = data.get("kind")
+    if kind not in ORIGIN_KINDS:
+        msg = f"Invalid origin kind: {kind!r}."
+        raise DecodingError(msg)
+    source = data.get("source")
+    if source is not None and not isinstance(source, str):
+        msg = f"Invalid origin source: {source!r}."
+        raise DecodingError(msg)
+    sha256 = data.get("sha256")
+    if sha256 is not None and not isinstance(sha256, str):
+        msg = f"Invalid origin sha256: {sha256!r}."
+        raise DecodingError(msg)
+    try:
+        return Origin(
+            kind=kind,
+            source=Path(source) if source is not None else None,
+            sha256=sha256,
+        )
+    except AssertionError as exc:
+        msg = f"Invalid origin record: {data!r}."
+        raise DecodingError(msg) from exc
+
+
 @dataclass(frozen=True)
 class ProvenanceEntry:
     """The origins of one config field, in supply order."""
@@ -246,12 +286,16 @@ class ProvenanceNode:
         path: ConfigFieldPathLike,
         value: Any,
         origin: Origin,
+        *,
+        ignore: Collection[str] = (),
     ) -> None:
         """Apply one structural path update from a source."""
         tokens = ConfigFieldPath(path)
         if not tokens:
             msg = "Cannot assign the provenance tree root."
             raise InvalidValueError(msg)
+        if tokens[0] in ignore:
+            return
         if origin.kind in ("default", "default-unknown"):
             msg = "Default origins must be assigned with assign_default()."
             raise InvalidValueError(msg)
@@ -335,9 +379,15 @@ class ProvenanceNode:
         self,
         updates: Iterable[tuple[ConfigFieldPathLike, Any]],
         origin: Origin,
+        *,
+        ignore: Collection[str] = (),
     ) -> None:
         """Apply one source's updates, rejecting overlapping paths."""
-        items = [(ConfigFieldPath(path), value) for path, value in updates]
+        items = [
+            (ConfigFieldPath(path), value)
+            for path, value in updates
+            if ConfigFieldPath(path)[0] not in ignore
+        ]
         for index, (path, _) in enumerate(items):
             for other, _ in items[index + 1 :]:
                 if path == other or path[: len(other)] == other or other[: len(path)] == path:
@@ -347,7 +397,7 @@ class ProvenanceNode:
                     )
                     raise ConfigConflictError(msg)
         for path, value in items:
-            self.assign_source(path, value, origin)
+            self.assign_source(path, value, origin, ignore=ignore)
 
     def _default_target(self, tokens: ConfigFieldPath) -> "ProvenanceNode | None":
         """Navigate to a default node, creating mapping nodes."""
@@ -381,6 +431,118 @@ class ProvenanceNode:
             return False
         node.default = UNCAPTURED if value is UNCAPTURED else Captured(value)
         return True
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the node tree to nested JSON data."""
+        data: dict[str, Any] = {
+            "kind": self.kind,
+            "origins": [_origin_to_dict(origin) for origin in self.origins],
+        }
+        if self.kind == "mapping":
+            data["children"] = {
+                key: child.to_dict() for key, child in sorted(self.children.items())
+            }
+        elif self.kind == "sequence":
+            data["children"] = [
+                None if element is None else element.to_dict() for element in self.elements
+            ]
+        if isinstance(self.default, Captured):
+            data["default"] = {"captured": serialize_value(self.default.value)}
+        elif isinstance(self.default, Uncaptured):
+            data["default"] = {"uncaptured": True}
+        return data
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "ProvenanceNode":
+        """Parse and validate a serialized node tree."""
+        if not isinstance(data, Mapping):
+            msg = "A provenance node must be an object."
+            raise DecodingError(msg)
+        kind = data.get("kind")
+        if kind not in ("mapping", "sequence", "value"):
+            msg = f"Invalid provenance node kind: {kind!r}."
+            raise DecodingError(msg)
+        origins_data = data.get("origins", [])
+        if not isinstance(origins_data, list):
+            msg = "Provenance node origins must be an array."
+            raise DecodingError(msg)
+        origins = tuple(_origin_from_dict(item) for item in origins_data)
+        children_data = data.get("children")
+        children: dict[str, ProvenanceNode] = {}
+        elements: list[ProvenanceNode | None] = []
+        if kind == "mapping":
+            if children_data is not None and not isinstance(children_data, Mapping):
+                msg = "Mapping provenance children must be an object."
+                raise DecodingError(msg)
+            children = {key: cls.from_dict(item) for key, item in (children_data or {}).items()}
+        elif kind == "sequence":
+            if children_data is not None and not isinstance(children_data, list):
+                msg = "Sequence provenance children must be an array."
+                raise DecodingError(msg)
+            elements = [
+                None if item is None else cls.from_dict(item) for item in (children_data or [])
+            ]
+        elif children_data not in (None, {}, []):
+            msg = "A value provenance node cannot have children."
+            raise DecodingError(msg)
+        default: DefaultContribution = None
+        default_data = data.get("default")
+        if default_data is not None:
+            if not isinstance(default_data, Mapping) or len(default_data) != 1:
+                msg = f"Invalid provenance default payload: {default_data!r}."
+                raise DecodingError(msg)
+            if "captured" in default_data:
+                default = Captured(default_data["captured"])
+            elif default_data.get("uncaptured") is True:
+                default = UNCAPTURED
+            else:
+                msg = f"Invalid provenance default payload: {default_data!r}."
+                raise DecodingError(msg)
+        return cls(
+            kind=kind, origins=origins, children=children, elements=elements, default=default
+        )
+
+    def captured_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
+        """Yield recorded default values by path."""
+        for path, node in self.nodes():
+            if path and isinstance(node.default, Captured):
+                yield path, node.default.value
+
+    def uncaptured_paths(self) -> list[ConfigFieldPath]:
+        """Paths whose default value could not be captured."""
+        return [path for path, node in self.nodes() if path and node.default is UNCAPTURED]
+
+    def overlaps_summary(self, *, limit: int = 10) -> str:
+        """Summarize overlapping fields, showing at most ``limit``."""
+        overlaps = [
+            (path, node)
+            for path, node in self.nodes()
+            if node.is_overlap and node.winner is not None and node.winner.kind != "series"
+        ]
+        if not overlaps:
+            return ""
+        shown = "; ".join(_describe_overlap(path, node) for path, node in overlaps[:limit])
+        hidden = len(overlaps) - limit
+        if hidden > 0:
+            shown = f"{shown}; and {hidden} more" if shown else f"{len(overlaps)} fields"
+        return shown
+
+    def check_overlaps(self, *, error: bool, warn: bool = False) -> None:
+        """Raise or warn about multiply-supplied fields."""
+        summary = self.overlaps_summary()
+        if not summary:
+            return
+        message = f"Config fields set by more than one source: {summary}"
+        if error:
+            raise ConfigConflictError(message)
+        if warn:
+            logger.warning("%s", message)
+
+
+def _describe_overlap(path: ConfigFieldPath, node: ProvenanceNode) -> str:
+    """Describe one field set by more than one source."""
+    sources = [str(origin) for origin in node.origins]
+    return f"'{path}' ({', '.join(sources[:-1])}; winner {sources[-1]})"
 
 
 class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):
