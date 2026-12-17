@@ -251,6 +251,9 @@ class ProvenanceNode:
         if not tokens:
             msg = "Cannot assign the provenance tree root."
             raise InvalidValueError(msg)
+        if origin.kind in ("default", "default-unknown"):
+            msg = "Default origins must be assigned with assign_default()."
+            raise InvalidValueError(msg)
         node = self
         for token in tokens[:-1]:
             if isinstance(token, str):
@@ -344,6 +347,39 @@ class ProvenanceNode:
                     raise ConfigConflictError(msg)
         for path, value in items:
             self.assign_source(path, value, origin)
+
+    def _default_target(self, tokens: ConfigFieldPath) -> "ProvenanceNode | None":
+        """Navigate to a default node, creating mapping nodes."""
+        node = self
+        for token in tokens:
+            if isinstance(token, str):
+                if node.kind != "mapping":
+                    return None
+                child = node.children.get(token)
+                if child is None:
+                    child = ProvenanceNode.mapping()
+                    node.children[token] = child
+                node = child
+            else:
+                if node.kind != "sequence" or token < 0 or token >= len(node.elements):
+                    return None
+                child = node.elements[token]
+                if child is None:
+                    return None
+                node = child
+        return node
+
+    def assign_default(self, path: ConfigFieldPathLike, value: Any) -> bool:
+        """Attach a default payload; return whether it was recorded."""
+        tokens = ConfigFieldPath(path)
+        if not tokens:
+            msg = "Cannot assign a default to the provenance tree root."
+            raise InvalidValueError(msg)
+        node = self._default_target(tokens)
+        if node is None or node.origins or node.default is not None:
+            return False
+        node.default = UNCAPTURED if value is UNCAPTURED else Captured(value)
+        return True
 
 
 class ProvenanceMap(dict[ConfigFieldPath, ProvenanceEntry]):

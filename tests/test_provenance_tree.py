@@ -364,3 +364,83 @@ def test_non_string_mapping_keys_are_skipped_in_skeleton():
     tree = ProvenanceNode.mapping()
     tree.assign_source(("m",), {1: "a", "b": 2}, Origin(kind="cli"))
     assert set(tree[("m",)].children) == {"b"}
+
+
+def test_assign_default_attaches_captured_value():
+    tree = ProvenanceNode.mapping()
+    assert tree.assign_default(("inner", "x"), 3) is True
+    assert tree[("inner", "x")].default == Captured(3)
+    assert tree[("inner", "x")].origins == ()
+
+
+def test_assign_default_attaches_uncaptured_marker():
+    tree = ProvenanceNode.mapping()
+    assert tree.assign_default(("opaque",), UNCAPTURED) is True
+    assert tree[("opaque",)].default is UNCAPTURED
+
+
+def test_assign_default_is_blocked_by_source_origin():
+    origin = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("a",), 1, origin)
+    assert tree.assign_default(("a",), 2) is False
+    assert tree[("a",)].origins == (origin,)
+    assert tree[("a",)].default is None
+
+
+def test_default_under_supplied_container_keeps_ancestor_origin():
+    origin = Origin(kind="file", source=Path("a.json"))
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("items",), [{"x": 1}], origin)
+    assert tree.assign_default(("items", 0, "label"), "inner") is True
+    assert tree[("items",)].origins == (origin,)
+    assert tree[("items", 0)].default is None
+    assert tree[("items", 0, "label")].default == Captured("inner")
+    assert tree[("items", 0, "x")].origins == ()
+
+
+def test_assign_default_never_prunes_source_children():
+    origin = Origin(kind="cli")
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("m",), {"a": 1}, origin)
+    assert tree.assign_default(("m", "b"), 2) is True
+    assert tree[("m",)].origins == ()
+    assert tree[("m", "a")].origins == (origin,)
+    assert tree[("m", "b")].default == Captured(2)
+
+
+def test_first_default_wins():
+    tree = ProvenanceNode.mapping()
+    assert tree.assign_default(("a",), 1) is True
+    assert tree.assign_default(("a",), 2) is False
+    assert tree[("a",)].default == Captured(1)
+
+
+def test_assign_default_skips_missing_sequence_targets():
+    tree = ProvenanceNode.mapping()
+    assert tree.assign_default(("items", 0, "label"), "x") is False
+    tree.assign_source(("items",), [{"x": 1}], Origin(kind="cli"))
+    assert tree.assign_default(("items", 0, "label"), "x") is True
+    assert tree.assign_default(("items", 1, "label"), "x") is False
+
+
+def test_assign_default_is_blocked_by_present_scalar():
+    tree = ProvenanceNode.mapping()
+    tree.assign_source(("a",), 1, Origin(kind="cli"))
+    assert tree.assign_default(("a", "b"), 2) is False
+
+
+@pytest.mark.parametrize("kind", ["default", "default-unknown"])
+def test_assign_source_rejects_default_origins(kind):
+    tree = ProvenanceNode.mapping()
+    origin = Origin(kind=kind)
+    with pytest.raises(InvalidValueError, match="assign_default"):
+        tree.assign_source(("a",), 1, origin)
+    with pytest.raises(InvalidValueError, match="assign_default"):
+        tree.apply_source([(("a",), 1)], origin)
+
+
+def test_assign_default_rejects_root_path():
+    tree = ProvenanceNode.mapping()
+    with pytest.raises(InvalidValueError, match="root"):
+        tree.assign_default((), 1)
