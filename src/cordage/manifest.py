@@ -20,11 +20,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
-from cordage.exceptions import CordageError, DecodingError
+from cordage.exceptions import CordageError, DecodingError, PathParseError
 from cordage.settings import Settings
-from cordage.type_defs import ConfigFieldPath, Status
+from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Origin, ProvenanceEntry, ProvenanceMap
 from cordage.utils.serialization import (
@@ -277,16 +278,22 @@ class Manifest(AnnotationsMixin):
         defaults_data = data.pop("defaults", {})
         provenance_data = data.pop("provenance", {})
         manifest = from_dict(cls, data)
-        manifest.defaults = {
-            ConfigFieldPath(tuple(path.split("."))): value for path, value in defaults_data.items()
-        }
-        manifest.provenance = ProvenanceMap(
-            (
-                ConfigFieldPath(tuple(path.split("."))),
-                ProvenanceEntry(tuple(_origin_from_dict(origin) for origin in entry["origins"])),
+        try:
+            manifest.defaults = {
+                ConfigFieldPath.parse(path): value for path, value in defaults_data.items()
+            }
+            manifest.provenance = ProvenanceMap(
+                (
+                    ConfigFieldPath.parse(path),
+                    ProvenanceEntry(
+                        tuple(_origin_from_dict(origin) for origin in entry["origins"])
+                    ),
+                )
+                for path, entry in provenance_data.items()
             )
-            for path, entry in provenance_data.items()
-        )
+        except (AttributeError, KeyError, PathParseError) as exc:
+            msg = f"Malformed manifest defaults or provenance: {exc}"
+            raise DecodingError(msg) from exc
         return manifest
 
     def save(self) -> None:

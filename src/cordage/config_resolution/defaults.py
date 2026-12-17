@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Union, cast, get_args, get_origin
 
-from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
+from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
 from cordage.utils.provenance import ProvenanceMap
 from cordage.utils.type_resolution import resolve_type_annotations

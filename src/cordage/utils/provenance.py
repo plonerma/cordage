@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from cordage.exceptions import ConfigConflictError
-from cordage.type_defs import ConfigFieldPath, ConfigFieldPathLike
+from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
 
 OriginKind = Literal["default", "file", "cli", "api", "series", "generated", "default-unknown"]

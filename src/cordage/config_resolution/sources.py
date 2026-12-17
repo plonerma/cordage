@@ -15,6 +15,7 @@ from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
 from cordage.type_defs import TrialIndices
 from cordage.utils.dict_io import read_dict_from_file
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Origin, ProvenanceMap
 from cordage.utils.type_resolution import config_output_dir_type
@@ -88,7 +89,7 @@ def validate_config_files(
     seen: dict[str, PathLike] = {}
     for path, data in files:
         for key in data:
-            name = key.split(".", 1)[0] if isinstance(key, str) else key
+            name = ConfigFieldPath.parse(key)[0] if isinstance(key, str) else key
             if name not in reserved_keys:
                 continue
             if name in seen:

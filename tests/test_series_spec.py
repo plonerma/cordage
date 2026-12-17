@@ -75,7 +75,7 @@ def test_changing_fields_dict_spec():
 
 def test_changing_fields_list_spec():
     spec = [{"a": 1, "b.c": 2}, {"a": 2, "d": 3}]
-    assert series_spec.changing_fields(spec) == {("a",), ("b.c",), ("d",)}
+    assert series_spec.changing_fields(spec) == {("a",), ("b", "c"), ("d",)}
     assert series_spec.changing_fields(spec, sep=".") == {"a", "b.c", "d"}
 
 

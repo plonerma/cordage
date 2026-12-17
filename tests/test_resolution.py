@@ -7,7 +7,7 @@ from typing import Annotated, Any, Optional, Union, cast
 
 import cordage
 from cordage.config_resolution import resolve_defaults_with_provenance
-from cordage.type_defs import ConfigFieldPath
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin, ProvenanceMap
 from cordage.utils.serialization import from_dict

@@ -30,6 +30,7 @@ from cordage.experiment import Experiment, Series, Trial
 from cordage.run_stack import track_experiment
 from cordage.series_spec import SeriesSpec
 from cordage.type_defs import ConfigClass, Status, TrialIndices
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
 from cordage.utils.type_resolution import config_output_dir_type, resolve_type_annotations
@@ -295,7 +296,7 @@ class RunContext:
             return
         reserved = self.settings.reserved_keys()
         for key in values:
-            name = key.split(".", 1)[0] if isinstance(key, str) else key
+            name = ConfigFieldPath.parse(key)[0] if isinstance(key, str) else key
             if name in reserved:
                 msg = (
                     f"Reserved key '{name}' cannot be passed programmatically; "
