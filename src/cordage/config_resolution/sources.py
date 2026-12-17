@@ -160,14 +160,14 @@ def merge_config_sources(sources: Sequence[ConfigSource], *, settings: Settings)
     for source in sources:
         updates = [(path, value) for path, value in source.updates if path[0] not in ignored_keys]
         apply_updates(base_config, updates)
-        origins.apply_source(updates, source.origin, ignore=ignored_keys)
+        origins.record_source_batch(updates, source.origin, ignore=ignored_keys)
         if settings.config_only:
             continue
         if source.comment:
             comments.append(source.comment)
         if source.output_dir is not None:
             output_dir = Path(source.output_dir)
-            origins.assign_source(
+            origins.record_source(
                 (settings.param_name_output_dir,), source.output_dir, source.origin
             )
         if source.series_spec is not None:
@@ -192,10 +192,10 @@ def record_generated_output_dir(
 ) -> None:
     """Record a generated output dir when no source supplied one."""
     key = settings.param_name_output_dir
-    if settings.config_only or config_cls is None or origins.get((key,)) is not None:
+    if settings.config_only or config_cls is None or origins.node_at((key,)) is not None:
         return
     if config_output_dir_type(config_cls, key) is not None:
-        origins.assign_source((key,), None, Origin(kind="generated"))
+        origins.record_source((key,), None, Origin(kind="generated"))
 
 
 def join_comments(comments: Iterable[str | None]) -> str:

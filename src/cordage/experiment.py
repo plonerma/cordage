@@ -348,8 +348,8 @@ class Trial(Experiment[ConfigClass]):
 
     def start(self) -> None:
         super().start()
-        for name, node in self.manifest.provenance.nodes():
-            source = node.source_overwritten_by_series()
+        for name, node in self.manifest.provenance.walk():
+            source = node.overwritten_source()
             if source is None:
                 continue
             log = logger.warning if source.kind == "cli" else logger.info
@@ -533,7 +533,7 @@ class Series(Experiment[ConfigClass]):
                     provenance=base_provenance.copy(),
                 )
                 apply_updates(trial.manifest.configuration, updates)
-                trial.manifest.provenance.apply_source(updates, Origin(kind="series"))
+                trial.manifest.provenance.record_source_batch(updates, Origin(kind="series"))
                 if self.config_cls is not None:
                     resolve_defaults_with_provenance(
                         self.config_cls,

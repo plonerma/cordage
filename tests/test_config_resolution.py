@@ -307,7 +307,7 @@ def test_cli_output_dir_overrides_config_file(settings, tmp_path):
     assert experiment.output_dir == chosen
     entry = experiment.manifest.provenance[("output_dir",)]
     assert [origin.kind for origin in entry.origins] == ["file", "cli"]
-    assert entry.winner.kind == "cli"
+    assert entry.last_origin.kind == "cli"
 
 
 def test_config_only_ignores_reserved_keys(settings):
@@ -355,7 +355,7 @@ def test_cli_overrides_all_config_files(settings, tmp_path):
 
 def paths(origins: ProvenanceNode) -> set[tuple[Any, ...]]:
     """Explicit paths in a provenance tree, excluding the root."""
-    return {tuple(path) for path, _ in origins.nodes() if path}
+    return {tuple(path) for path, _ in origins.walk() if path}
 
 
 def test_provenance_tree_assigns_with_ignore():
@@ -363,10 +363,10 @@ def test_provenance_tree_assigns_with_ignore():
     first = Origin(kind="file", source=Path("a.json"))
     second = Origin(kind="cli")
 
-    origins.assign_source(("alpha",), 1, first)
-    origins.assign_source(("alpha",), 2, second)
-    origins.assign_source(("beta",), 3, second)
-    origins.assign_source(("gamma",), 4, second, ignore=["gamma"])
+    origins.record_source(("alpha",), 1, first)
+    origins.record_source(("alpha",), 2, second)
+    origins.record_source(("beta",), 3, second)
+    origins.record_source(("gamma",), 4, second, ignore=["gamma"])
 
     assert origins[("alpha",)].origins == (first, second)
     assert origins[("beta",)].origins == (second,)
@@ -376,14 +376,14 @@ def test_provenance_tree_assigns_with_ignore():
 def test_provenance_tree_prunes_replaced_subtree():
     origins = ProvenanceNode.mapping()
     file_origin = Origin(kind="file", source=Path("a.json"))
-    origins.assign_source(("training",), {"lr": 1, "batch_size": 32}, file_origin)
+    origins.record_source(("training",), {"lr": 1, "batch_size": 32}, file_origin)
 
-    origins.assign_source(("training",), "scalar", Origin(kind="cli"))
+    origins.record_source(("training",), "scalar", Origin(kind="cli"))
 
     assert paths(origins) == {("training",)}
     assert origins[("training",)].origins == (Origin(kind="cli"),)
 
-    origins.assign_source(("training",), {"lr": 1}, file_origin)
+    origins.record_source(("training",), {"lr": 1}, file_origin)
 
     assert paths(origins) == {("training",), ("training", "lr")}
     assert origins[("training", "lr")].origins == (file_origin,)
@@ -396,8 +396,8 @@ def test_overlaps_summary_limits_examples():
 
     for i in range(12):
         name = f"field{i}"
-        origins.assign_source((name,), 1, Origin(kind="file", source=Path(f"{i}.json")))
-        origins.assign_source((name,), 2, Origin(kind="cli"))
+        origins.record_source((name,), 1, Origin(kind="file", source=Path(f"{i}.json")))
+        origins.record_source((name,), 2, Origin(kind="cli"))
 
     summary = origins.overlaps_summary(limit=3)
 
@@ -414,7 +414,7 @@ def test_file_origins_are_granular(settings, tmp_path):
 
     assert paths(origins) == {("alpha", "a"), ("beta",)}
     assert origins[("alpha", "a")].origins == (Origin(kind="file", source=path),)
-    assert not origins[("alpha", "a")].is_overlap
+    assert not origins[("alpha", "a")].has_multiple_origins
 
 
 def test_nested_provenance_is_granular(settings, tmp_path):
@@ -429,10 +429,10 @@ def test_nested_provenance_is_granular(settings, tmp_path):
 
     expected = {("training", "max_grad"), ("training", "batch_size"), ("training", "lr")}
     assert paths(origins) == expected
-    assert origins[("training", "max_grad")].winner == Origin(kind="file", source=first)
-    assert origins[("training", "batch_size")].winner == Origin(kind="file", source=first)
-    assert origins[("training", "lr")].winner == Origin(kind="file", source=second)
-    assert all(not node.is_overlap for _, node in origins.nodes())
+    assert origins[("training", "max_grad")].last_origin == Origin(kind="file", source=first)
+    assert origins[("training", "batch_size")].last_origin == Origin(kind="file", source=first)
+    assert origins[("training", "lr")].last_origin == Origin(kind="file", source=second)
+    assert all(not node.has_multiple_origins for _, node in origins.walk())
 
 
 def test_multiple_files_record_each_source(settings, tmp_path):
@@ -446,9 +446,9 @@ def test_multiple_files_record_each_source(settings, tmp_path):
         Origin(kind="file", source=first),
         Origin(kind="file", source=second),
     )
-    assert origins[("alpha",)].winner.source == second
-    assert origins[("alpha",)].is_overlap
-    assert not origins[("beta",)].is_overlap
+    assert origins[("alpha",)].last_origin.source == second
+    assert origins[("alpha",)].has_multiple_origins
+    assert not origins[("beta",)].has_multiple_origins
 
 
 def test_cli_value_appends_origin(settings, tmp_path):
@@ -463,9 +463,9 @@ def test_cli_value_appends_origin(settings, tmp_path):
         Origin(kind="file", source=path),
         Origin(kind="cli"),
     )
-    assert inputs.origins[("alpha", "a")].is_overlap
+    assert inputs.origins[("alpha", "a")].has_multiple_origins
     assert inputs.origins[("gamma",)].origins == (Origin(kind="cli"),)
-    assert not inputs.origins[("gamma",)].is_overlap
+    assert not inputs.origins[("gamma",)].has_multiple_origins
 
 
 def test_reserved_keys_have_no_provenance(settings, tmp_path):
@@ -548,7 +548,7 @@ def test_series_origin_wins_over_cli(settings, tmp_path):
     entry = trial.manifest.provenance[("a",)]
 
     assert [origin.kind for origin in entry.origins] == ["file", "cli", "series"]
-    assert entry.winner.kind == "series"
+    assert entry.last_origin.kind == "series"
     assert trial.manifest.typed_config(SimpleConfig).a == 2
 
 
@@ -564,7 +564,7 @@ def test_generated_origin_is_added_once(settings):
     assert isinstance(experiment, cordage.Trial)
     entry = experiment.manifest.provenance[("output_dir",)]
 
-    assert entry.winner.kind == "generated"
+    assert entry.last_origin.kind == "generated"
     assert sum(origin.kind == "generated" for origin in entry.origins) == 1
 
     _ = experiment.manifest.typed_config(OutputDirConfig)
@@ -580,7 +580,7 @@ def test_series_override_is_not_an_overlap_error(settings, tmp_path):
 
     experiment = cordage.run(func, args=[str(path)], settings=error_settings)
     assert isinstance(experiment, cordage.Series)
-    assert experiment.trials[0].manifest.provenance[("a",)].winner.kind == "series"
+    assert experiment.trials[0].manifest.provenance[("a",)].last_origin.kind == "series"
 
 
 def test_series_overwrite_from_file_logs_info(settings, tmp_path):

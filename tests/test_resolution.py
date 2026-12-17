@@ -30,7 +30,7 @@ def test_default_is_recorded_only_for_absent_fields():
 
     file_origin = Origin(kind="file", source=Path("config.json"))
     provenance = ProvenanceNode.mapping()
-    provenance.assign_source(("a",), 5, file_origin)
+    provenance.record_source(("a",), 5, file_origin)
 
     recorded = resolve(Config, {"a": 5}, provenance=provenance)
 
@@ -240,7 +240,7 @@ def test_default_does_not_prune_existing_subtree():
 
     file_origin = Origin(kind="file", source=Path("config.json"))
     provenance = ProvenanceNode.mapping()
-    provenance.assign_source(("inner", "b"), 2, file_origin)
+    provenance.record_source(("inner", "b"), 2, file_origin)
 
     recorded = resolve(Config, {}, provenance=provenance)
 
@@ -255,7 +255,7 @@ def test_default_does_not_create_false_overlap():
 
     generated = Origin(kind="generated")
     provenance = ProvenanceNode.mapping()
-    provenance.assign_source(("output_dir",), "results", generated)
+    provenance.record_source(("output_dir",), "results", generated)
 
     recorded = resolve(Config, {}, provenance=provenance)
 
@@ -270,7 +270,7 @@ def test_empty_collection_default_coexists_with_source_child():
         items: list[int] = field(default_factory=list)
 
     provenance = ProvenanceNode.mapping()
-    provenance.assign_source(("items", "extra"), 1, Origin(kind="cli"))
+    provenance.record_source(("items", "extra"), 1, Origin(kind="cli"))
 
     recorded = resolve(Config, {}, provenance=provenance)
 

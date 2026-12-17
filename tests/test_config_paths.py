@@ -95,9 +95,9 @@ def test_parse_format_round_trip():
 
 def test_manifest_paths_round_trip():
     tree = ProvenanceNode.mapping()
-    tree.assign_source(("items",), [{"x": 1}], Origin(kind="file", source=Path("a.json")))
-    tree.assign_default(ConfigFieldPath.parse("items[0].label"), "inner")
-    tree.assign_default(ConfigFieldPath.parse(r'by_key."a.b"'), 1)
+    tree.record_source(("items",), [{"x": 1}], Origin(kind="file", source=Path("a.json")))
+    tree.record_default(ConfigFieldPath.parse("items[0].label"), "inner")
+    tree.record_default(ConfigFieldPath.parse(r'by_key."a.b"'), 1)
     manifest = Manifest(
         function="f",
         settings=Settings(),

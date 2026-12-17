@@ -50,7 +50,7 @@ def _record_nested_defaults_for_given_value(
 ) -> None:
     """Record defaults for fields missing from a given nested value."""
     if _uncapturable_union(annotation):
-        provenance.assign_default(prefix, UNCAPTURED)
+        provenance.record_default(prefix, UNCAPTURED)
         return
     annotation = _unwrap_annotation(annotation)
 
@@ -94,15 +94,15 @@ def _record_field_default(
     default = spec.default
     factory = spec.default_factory
     if _uncapturable_union(hint):
-        provenance.assign_default(path, UNCAPTURED)
+        provenance.record_default(path, UNCAPTURED)
         return
     if default is not dataclasses.MISSING:
         if any(dataclasses.is_dataclass(t) for t in _accepted_types(hint)) and (
             isinstance(default, Mapping) or dataclasses.is_dataclass(default)
         ):
-            provenance.assign_default(path, UNCAPTURED)
+            provenance.record_default(path, UNCAPTURED)
         else:
-            provenance.assign_default(path, default)
+            provenance.record_default(path, default)
         return
 
     if dataclasses.is_dataclass(factory) and factory in _accepted_types(hint):
@@ -110,9 +110,9 @@ def _record_field_default(
             cast("type[DataclassInstance]", factory), {}, prefix=path, provenance=provenance
         )
     elif factory in (list, dict, set, frozenset, tuple):
-        provenance.assign_default(path, factory())
+        provenance.record_default(path, factory())
     elif factory is not dataclasses.MISSING:
-        provenance.assign_default(path, UNCAPTURED)
+        provenance.record_default(path, UNCAPTURED)
     # Required fields are left for dacite to reject.
 
 
@@ -126,7 +126,7 @@ def _record_initvar_default(
     """Record one absent InitVar's class-attribute default."""
     default = getattr(cls, name, dataclasses.MISSING)
     if default is not dataclasses.MISSING:
-        provenance.assign_default(path, default)
+        provenance.record_default(path, default)
 
 
 def _resolve_dataclass_fields(

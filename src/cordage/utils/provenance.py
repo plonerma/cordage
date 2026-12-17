@@ -121,26 +121,26 @@ class ProvenanceNode:
         return cls(kind="value", **kw)
 
     @property
-    def winner(self) -> Origin | None:
+    def last_origin(self) -> Origin | None:
         """The most recently supplied origin, if any."""
         return self.origins[-1] if self.origins else None
 
     @property
-    def is_overlap(self) -> bool:
+    def has_multiple_origins(self) -> bool:
         """Whether the node was supplied by more than one source."""
         return len(self.origins) > 1
 
-    def source_overwritten_by_series(self) -> Origin | None:
+    def overwritten_source(self) -> Origin | None:
         """Return the source replaced by a series override."""
-        winner = self.winner
-        if winner is None or winner.kind != "series":
+        last = self.last_origin
+        if last is None or last.kind != "series":
             return None
         return next(
             (origin for origin in reversed(self.origins[:-1]) if origin.kind != "series"),
             None,
         )
 
-    def get(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
+    def node_at(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
         """Navigate to an explicit node; return None when absent."""
         node: ProvenanceNode | None = self
         for token in ConfigFieldPath(path):
@@ -151,32 +151,40 @@ class ProvenanceNode:
 
     def __getitem__(self, path: ConfigFieldPathLike) -> "ProvenanceNode":
         """Navigate to an explicit node; raise KeyError when absent."""
-        node = self.get(path)
+        node = self.node_at(path)
         if node is None:
             msg = f"No provenance node at {ConfigFieldPath(path).format()!r}."
             raise KeyError(msg)
         return node
 
-    def nodes(self) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
+    def walk(
+        self, prefix: ConfigFieldPath | None = None
+    ) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
         """Yield (path, node) pairs, root first."""
-        return self._walk(ConfigFieldPath(()))
+        if prefix is None:
+            prefix = ConfigFieldPath(())
+        yield prefix, self
+        for key in sorted(self.children):
+            yield from self.children[key].walk(ConfigFieldPath((*prefix, key)))
 
     def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
         """Yield recorded default values by path."""
-        for path, node in self.nodes():
+        for path, node in self.walk():
             if path and isinstance(node.default, Captured):
                 yield path, node.default.value
 
     def unrecorded_defaults(self) -> list[ConfigFieldPath]:
         """Paths whose default value could not be captured."""
-        return [path for path, node in self.nodes() if path and node.default is UNCAPTURED]
+        return [path for path, node in self.walk() if path and node.default is UNCAPTURED]
 
     def overlaps_summary(self, *, limit: int = 10) -> str:
         """Summarize overlapping fields, showing at most ``limit``."""
         overlaps = [
             (path, node)
-            for path, node in self.nodes()
-            if node.is_overlap and node.winner is not None and node.winner.kind != "series"
+            for path, node in self.walk()
+            if node.has_multiple_origins
+            and node.last_origin is not None
+            and node.last_origin.kind != "series"
         ]
         if not overlaps:
             return ""
@@ -222,12 +230,7 @@ class ProvenanceNode:
             raise ConfigConflictError(msg)
         return child
 
-    def _walk(self, path: ConfigFieldPath) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
-        yield path, self
-        for key in sorted(self.children):
-            yield from self.children[key]._walk(ConfigFieldPath((*path, key)))
-
-    def assign_source(
+    def record_source(
         self,
         path: ConfigFieldPathLike,
         value: Any,
@@ -235,10 +238,10 @@ class ProvenanceNode:
         *,
         ignore: Collection[str] = (),
     ) -> None:
-        """Apply one structural path update from a source."""
+        """Record one structural path update from a source."""
         tokens = ConfigFieldPath(path)
         if not tokens:
-            msg = "Cannot assign the provenance tree root."
+            msg = "Cannot record at the provenance tree root."
             raise InvalidValueError(msg)
         if tokens[0] in ignore:
             return
@@ -247,7 +250,7 @@ class ProvenanceNode:
     def _apply_update(self, tokens: ConfigFieldPath, value: Any, origin: Origin) -> None:
         """Assign one already-parsed structural update."""
         if origin.kind == "default":
-            msg = "Default origins must be assigned with assign_default()."
+            msg = "Default origins must be recorded with record_default()."
             raise InvalidValueError(msg)
         node = self
         for token in tokens:
@@ -293,14 +296,14 @@ class ProvenanceNode:
         node.kind = replacement.kind
         node.children = replacement.children
 
-    def apply_source(
+    def record_source_batch(
         self,
         updates: Iterable[tuple[ConfigFieldPathLike, Any]],
         origin: Origin,
         *,
         ignore: Collection[str] = (),
     ) -> None:
-        """Apply one source's updates, rejecting overlapping paths."""
+        """Record one source's updates, rejecting overlapping paths."""
         items: list[tuple[ConfigFieldPath, Any]] = []
         for path, value in updates:
             tokens = ConfigFieldPath(path)
@@ -326,11 +329,11 @@ class ProvenanceNode:
                 return None
         return node
 
-    def assign_default(self, path: ConfigFieldPathLike, value: Any) -> bool:
+    def record_default(self, path: ConfigFieldPathLike, value: Any) -> bool:
         """Attach a default payload; return whether it was recorded."""
         tokens = ConfigFieldPath(path)
         if not tokens:
-            msg = "Cannot assign a default to the provenance tree root."
+            msg = "Cannot record a default at the provenance tree root."
             raise InvalidValueError(msg)
         node = self._default_target(tokens)
         if node is None or node.origins or node.default is not None:
