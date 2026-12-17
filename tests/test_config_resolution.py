@@ -308,7 +308,7 @@ def test_cli_output_dir_overrides_config_file(settings, tmp_path):
     assert experiment.output_dir == chosen
     entry = experiment.manifest.provenance[("output_dir",)]
     assert [origin.kind for origin in entry.origins] == ["file", "cli"]
-    assert entry.last_origin.kind == "cli"
+    assert entry.last_origin == Origin(kind="cli")
 
 
 def test_config_only_ignores_reserved_keys(settings):
@@ -500,7 +500,7 @@ def test_series_origin_wins_over_cli(settings, tmp_path):
     entry = trial.manifest.provenance[("a",)]
 
     assert [origin.kind for origin in entry.origins] == ["file", "cli", "series"]
-    assert entry.last_origin.kind == "series"
+    assert entry.last_origin == Origin(kind="series")
     assert trial.manifest.typed_config(SimpleConfig).a == 2
 
 
@@ -516,7 +516,7 @@ def test_generated_origin_is_added_once(settings):
     assert isinstance(experiment, cordage.Trial)
     entry = experiment.manifest.provenance[("output_dir",)]
 
-    assert entry.last_origin.kind == "generated"
+    assert entry.last_origin == Origin(kind="generated")
     assert sum(origin.kind == "generated" for origin in entry.origins) == 1
 
     _ = experiment.manifest.typed_config(OutputDirConfig)
@@ -532,7 +532,7 @@ def test_series_override_is_not_an_overlap_error(settings, tmp_path):
 
     experiment = cordage.run(func, args=[str(path)], settings=error_settings)
     assert isinstance(experiment, cordage.Series)
-    assert experiment.trials[0].manifest.provenance[("a",)].last_origin.kind == "series"
+    assert experiment.trials[0].manifest.provenance[("a",)].last_origin == Origin(kind="series")
 
 
 def test_series_overwrite_from_file_logs_info(settings, tmp_path):

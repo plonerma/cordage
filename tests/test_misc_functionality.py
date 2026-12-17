@@ -9,6 +9,7 @@ import cordage
 from cordage import Series, Trial
 from cordage.manifest import manifest_path
 from cordage.runner import RunContext
+from cordage.utils.provenance import Origin
 
 
 @pytest.mark.timeout(2)
@@ -66,7 +67,7 @@ def test_from_configuration(settings):
     context.execute(trial)
     assert seen == [7]
     assert trial.status == cordage.Status.COMPLETE
-    assert trial.manifest.provenance[("a",)].last_origin.kind == "api"
+    assert trial.manifest.provenance[("a",)].last_origin == Origin(kind="api")
     assert dict(trial.manifest.provenance.recorded_defaults()) == {("b",): "test"}
     assert trial.manifest.derive_config() == {"a": 7, "b": "test"}
     assert cordage.load(trial.output_dir).provenance == trial.manifest.provenance
@@ -78,7 +79,7 @@ def test_from_configuration(settings):
     context.execute(series)
     assert seen == [7, 1, 2, 3]
     assert series.status == cordage.Status.COMPLETE
-    assert series.trials[0].manifest.provenance[("a",)].last_origin.kind == "series"
+    assert series.trials[0].manifest.provenance[("a",)].last_origin == Origin(kind="series")
     assert dict(series.trials[0].manifest.provenance.recorded_defaults()) == {("b",): "test"}
 
 
@@ -103,7 +104,7 @@ def test_from_configuration_explicit_output_dir(settings, tmp_path):
     manual = tmp_path / "manual"
     trial = context.from_configuration(config={}, output_dir=manual)
 
-    assert trial.manifest.provenance[("output_dir",)].last_origin.kind == "api"
+    assert trial.manifest.provenance[("output_dir",)].last_origin == Origin(kind="api")
     context.execute(trial)
     assert trial.output_dir == manual
 
@@ -120,7 +121,7 @@ def test_from_configuration_records_generated_output_dir(settings):
     context = RunContext(func, settings=settings)
     trial = context.from_configuration(config={})
 
-    assert trial.manifest.provenance[("output_dir",)].last_origin.kind == "generated"
+    assert trial.manifest.provenance[("output_dir",)].last_origin == Origin(kind="generated")
 
 
 @pytest.mark.timeout(1)
