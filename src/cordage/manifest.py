@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
 from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
-from cordage.type_defs import ConfigFieldPath, Status
+from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
+from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.nested import nest_items
 from cordage.utils.provenance import Origin, ProvenanceEntry, ProvenanceMap
 from cordage.utils.serialization import (

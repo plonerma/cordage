@@ -18,6 +18,10 @@ class DecodingError(CordageError):
     pass
 
 
+class PathParseError(CordageError):
+    """A config field path is malformed."""
+
+
 class SeriesSpecError(CordageError):
     pass
 
