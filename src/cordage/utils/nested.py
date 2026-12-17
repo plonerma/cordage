@@ -155,8 +155,8 @@ def nest_items(flat_items: Iterable[tuple[str | tuple[Any, ...], Any]]) -> dict[
     return nested_dict
 
 
-def _navigate(node: Any, token: str | int) -> Any:
-    """Move one step through config data, creating mapping nodes."""
+def _follow_config_path_token(node: Any, token: str | int) -> Any:
+    """Follow one config path token, creating missing mapping nodes."""
     if isinstance(token, str):
         if not isinstance(node, dict):
             msg = f"Cannot navigate '{token}' into a non-mapping config value."
@@ -165,7 +165,7 @@ def _navigate(node: Any, token: str | int) -> Any:
         if child is _ABSENT:
             child = {}
             node[token] = child
-        if not isinstance(child, dict):
+        if not isinstance(child, (dict, list)):
             msg = f"Cannot navigate '{token}': a scalar value is in the way."
             raise ConfigConflictError(msg)
         return child
@@ -216,7 +216,7 @@ def apply_updates(
             continue
         node: Any = config
         for token in tokens[:-1]:
-            node = _navigate(node, token)
+            node = _follow_config_path_token(node, token)
         token = tokens[-1]
         if isinstance(token, str):
             if not isinstance(node, dict):
@@ -241,7 +241,7 @@ def apply_default_updates(
             continue
         node: Any = config
         for token in tokens[:-1]:
-            node = _navigate(node, token)
+            node = _follow_config_path_token(node, token)
         token = tokens[-1]
         if isinstance(token, str):
             if not isinstance(node, dict):

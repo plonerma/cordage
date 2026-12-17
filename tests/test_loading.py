@@ -142,6 +142,70 @@ def test_rerun_reproduces_values_after_default_change(settings, tmp_path):
     assert typed.label == "original"
 
 
+def test_list_of_dataclass_defaults_round_trip(settings, tmp_path):
+    @dataclass
+    class Item:
+        x: int = 0
+        label: str = "inner"
+
+    @dataclass
+    class Config:
+        items: list[Item] = field(default_factory=list)
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"items": [{"x": 4}]}))
+
+    def func(config: Config):
+        pass
+
+    trial = cordage.run(func, args=[str(config_path)], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    assert trial.manifest.config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.derive_config()["items"] == [{"x": 4, "label": "inner"}]
+    assert loaded.resolved_complete is True
+    assert loaded.skipped_fields() == []
+
+
+def test_rerun_of_list_defaults_keeps_original_values(settings, tmp_path):
+    @dataclass
+    class Item:
+        x: int = 0
+        label: str = "original"
+
+    @dataclass
+    class Config:
+        items: list[Item] = field(default_factory=list)
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"items": [{"x": 4}]}))
+
+    def original(config: Config):
+        pass
+
+    trial = cordage.run(original, args=[str(config_path)], settings=settings)
+    loaded = cordage.load(trial.output_dir)
+
+    @dataclass
+    class ChangedItem:
+        x: int = 0
+        label: str = "changed"
+
+    @dataclass
+    class ChangedConfig:
+        items: list[ChangedItem] = field(default_factory=list)
+
+    def changed(config: ChangedConfig):
+        pass
+
+    rerun_path = tmp_path / "rerun.json"
+    rerun_path.write_text(json.dumps(loaded.derive_config()))
+    rerun = cordage.run(changed, args=[str(rerun_path)], settings=settings)
+
+    assert rerun.manifest.typed_config(ChangedConfig).items[0].label == "original"
+
+
 def test_trial_series_loading(settings, resources_path, capsys):
     def func(config: NestedConfig, cordage_trial: cordage.Trial):
         cordage_trial.manifest.add_tag(config.alpha.b)

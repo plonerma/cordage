@@ -159,6 +159,20 @@ def test_config_file_keys_use_the_path_grammar(settings, tmp_path):
     assert inputs.origins[("by_key", "a[0]")].last_origin == file_origin
 
 
+def test_indexed_config_key_refines_an_earlier_list(settings, tmp_path):
+    first = tmp_path / "first.json"
+    first.write_text(json.dumps({"items": [{"x": 4}]}))
+    second = tmp_path / "second.json"
+    second.write_text(json.dumps({"items[0].label": "given"}))
+
+    inputs = merge_config_sources(
+        load_config_sources([first, second], settings=settings), settings=settings
+    )
+
+    assert inputs.base_config == {"items": [{"x": 4, "label": "given"}]}
+    assert inputs.origins[("items", 0, "label")].last_origin == Origin(kind="file", source=second)
+
+
 def test_cli_destinations_use_the_path_grammar(settings):
     def func(config: _NestedConfig):
         pass
