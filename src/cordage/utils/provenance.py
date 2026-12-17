@@ -458,13 +458,13 @@ class ProvenanceNode:
             kind=kind, origins=origins, children=children, elements=elements, default=default
         )
 
-    def captured_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
+    def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
         """Yield recorded default values by path."""
         for path, node in self.nodes():
             if path and isinstance(node.default, Captured):
                 yield path, node.default.value
 
-    def uncaptured_paths(self) -> list[ConfigFieldPath]:
+    def unrecorded_defaults(self) -> list[ConfigFieldPath]:
         """Paths whose default value could not be captured."""
         return [path for path, node in self.nodes() if path and node.default is UNCAPTURED]
 
@@ -499,5 +499,3 @@ def _describe_overlap(path: ConfigFieldPath, node: ProvenanceNode) -> str:
     """Describe one field set by more than one source."""
     sources = [str(origin) for origin in node.origins]
     return f"'{path}' ({', '.join(sources[:-1])}; winner {sources[-1]})"
-
-

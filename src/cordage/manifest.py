@@ -147,13 +147,13 @@ class Manifest(AnnotationsMixin):
 
     def skipped_fields(self) -> list[ConfigFieldPath]:
         """Paths whose defaults could not be recorded for a rerun."""
-        return self.provenance.uncaptured_paths()
+        return self.provenance.unrecorded_defaults()
 
     def config(self, *, include_defaults: bool = True) -> dict[str, Any]:
         """Return a view of the config values used by the run."""
         data = deepcopy(self.configuration)
         if include_defaults:
-            apply_default_updates(data, self.provenance.captured_defaults())
+            apply_default_updates(data, self.provenance.recorded_defaults())
             for path in self.skipped_fields():
                 logger.warning(
                     "Field '%s' is left to its default factory; "

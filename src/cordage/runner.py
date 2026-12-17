@@ -23,7 +23,7 @@ from cordage.config_resolution import (
     load_config_sources,
     merge_config_sources,
     record_generated_output_dir,
-    resolve_defaults_into_tree,
+    resolve_defaults_with_provenance,
 )
 from cordage.exceptions import ConfigConflictError
 from cordage.experiment import Experiment, Series, Trial
@@ -260,8 +260,8 @@ class RunContext:
         """Build and return an experiment from merged inputs."""
         record_generated_output_dir(inputs.origins, self.main_config_cls, self.settings)
 
-        resolved_origins = resolve_defaults_into_tree(
-            self.main_config_cls, inputs.base_config, tree=inputs.origins
+        resolved_origins = resolve_defaults_with_provenance(
+            self.main_config_cls, inputs.base_config, provenance=inputs.origins
         )
 
         series_kw: dict[str, Any] = {}

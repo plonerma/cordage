@@ -16,7 +16,7 @@ from typing import (
     overload,
 )
 
-from cordage.config_resolution.defaults import resolve_defaults_into_tree
+from cordage.config_resolution.defaults import resolve_defaults_with_provenance
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest
 from cordage.series_spec import (
@@ -535,10 +535,10 @@ class Series(Experiment[ConfigClass]):
                 apply_updates(trial.manifest.configuration, updates)
                 trial.manifest.provenance.apply_source(updates, Origin(kind="series"))
                 if self.config_cls is not None:
-                    resolve_defaults_into_tree(
+                    resolve_defaults_with_provenance(
                         self.config_cls,
                         trial.manifest.configuration,
-                        tree=trial.manifest.provenance,
+                        provenance=trial.manifest.provenance,
                     )
                 self.trials.append(trial)
 

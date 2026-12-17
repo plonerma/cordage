@@ -1,4 +1,4 @@
-"""Resolve dataclass defaults into a provenance tree."""
+"""Resolve dataclass defaults and their provenance."""
 
 import dataclasses
 from collections.abc import Mapping
@@ -46,17 +46,19 @@ def _record_nested_defaults_for_given_value(
     given_value: Any,
     *,
     prefix: ConfigFieldPathLike,
-    tree: ProvenanceNode,
+    provenance: ProvenanceNode,
 ) -> None:
     """Record defaults for fields missing from a given nested value."""
     if _uncapturable_union(annotation):
-        tree.assign_default(prefix, UNCAPTURED)
+        provenance.assign_default(prefix, UNCAPTURED)
         return
     annotation = _unwrap_annotation(annotation)
 
     if dataclasses.is_dataclass(annotation):
         if isinstance(given_value, Mapping):
-            _resolve_dataclass_fields(annotation, given_value, prefix=prefix, tree=tree)
+            _resolve_dataclass_fields(
+                annotation, given_value, prefix=prefix, provenance=provenance
+            )
         return
 
     args = get_args(annotation)
@@ -68,7 +70,7 @@ def _record_nested_defaults_for_given_value(
         item_type = next((arg for arg in args if dataclasses.is_dataclass(arg)), Any)
         for index, item in enumerate(given_value):
             _record_nested_defaults_for_given_value(
-                item_type, item, prefix=(*prefix, index), tree=tree
+                item_type, item, prefix=(*prefix, index), provenance=provenance
             )
         return
 
@@ -77,7 +79,7 @@ def _record_nested_defaults_for_given_value(
         for key, item in given_value.items():
             if isinstance(key, str):
                 _record_nested_defaults_for_given_value(
-                    value_type, item, prefix=(*prefix, key), tree=tree
+                    value_type, item, prefix=(*prefix, key), provenance=provenance
                 )
 
 
@@ -86,31 +88,31 @@ def _record_field_default(
     hint: Any,
     path: ConfigFieldPath,
     *,
-    tree: ProvenanceNode,
+    provenance: ProvenanceNode,
 ) -> None:
     """Record how one absent field receives its default."""
     default = spec.default
     factory = spec.default_factory
     if _uncapturable_union(hint):
-        tree.assign_default(path, UNCAPTURED)
+        provenance.assign_default(path, UNCAPTURED)
         return
     if default is not dataclasses.MISSING:
         if any(dataclasses.is_dataclass(t) for t in _accepted_types(hint)) and (
             isinstance(default, Mapping) or dataclasses.is_dataclass(default)
         ):
-            tree.assign_default(path, UNCAPTURED)
+            provenance.assign_default(path, UNCAPTURED)
         else:
-            tree.assign_default(path, default)
+            provenance.assign_default(path, default)
         return
 
     if dataclasses.is_dataclass(factory) and factory in _accepted_types(hint):
         _resolve_dataclass_fields(
-            cast("type[DataclassInstance]", factory), {}, prefix=path, tree=tree
+            cast("type[DataclassInstance]", factory), {}, prefix=path, provenance=provenance
         )
     elif factory in (list, dict, set, frozenset, tuple):
-        tree.assign_default(path, factory())
+        provenance.assign_default(path, factory())
     elif factory is not dataclasses.MISSING:
-        tree.assign_default(path, UNCAPTURED)
+        provenance.assign_default(path, UNCAPTURED)
     # Required fields are left for dacite to reject.
 
 
@@ -119,12 +121,12 @@ def _record_initvar_default(
     name: str,
     path: ConfigFieldPath,
     *,
-    tree: ProvenanceNode,
+    provenance: ProvenanceNode,
 ) -> None:
     """Record one absent InitVar's class-attribute default."""
     default = getattr(cls, name, dataclasses.MISSING)
     if default is not dataclasses.MISSING:
-        tree.assign_default(path, default)
+        provenance.assign_default(path, default)
 
 
 def _resolve_dataclass_fields(
@@ -132,7 +134,7 @@ def _resolve_dataclass_fields(
     given_values: Mapping[str, Any],
     *,
     prefix: ConfigFieldPathLike,
-    tree: ProvenanceNode,
+    provenance: ProvenanceNode,
 ) -> None:
     """Record a dataclass's defaults, without building a config."""
     hints, failures = resolve_type_annotations(cls, include_extras=True)
@@ -155,10 +157,10 @@ def _resolve_dataclass_fields(
         path = ConfigFieldPath((*prefix, spec.name))
         if spec.name in given_values:
             _record_nested_defaults_for_given_value(
-                hint, given_values[spec.name], prefix=path, tree=tree
+                hint, given_values[spec.name], prefix=path, provenance=provenance
             )
         else:
-            _record_field_default(spec, hint, path, tree=tree)
+            _record_field_default(spec, hint, path, provenance=provenance)
 
     field_names = {spec.name for spec in dataclasses.fields(cls)}
     for name, hint in all_hints.items():
@@ -167,20 +169,20 @@ def _resolve_dataclass_fields(
         path = ConfigFieldPath((*prefix, name))
         if name in given_values:
             _record_nested_defaults_for_given_value(
-                hint, given_values[name], prefix=path, tree=tree
+                hint, given_values[name], prefix=path, provenance=provenance
             )
         else:
-            _record_initvar_default(cls, name, path, tree=tree)
+            _record_initvar_default(cls, name, path, provenance=provenance)
 
 
-def resolve_defaults_into_tree(
+def resolve_defaults_with_provenance(
     config_cls: type["DataclassInstance"],
     given_values: Mapping[str, Any],
     *,
-    tree: ProvenanceNode | None = None,
+    provenance: ProvenanceNode | None = None,
 ) -> ProvenanceNode:
-    """Add captured and uncaptured defaults to a provenance tree."""
-    if tree is None:
-        tree = ProvenanceNode.mapping()
-    _resolve_dataclass_fields(config_cls, given_values, prefix=(), tree=tree)
-    return tree
+    """Add recorded and unrecorded defaults to the provenance."""
+    if provenance is None:
+        provenance = ProvenanceNode.mapping()
+    _resolve_dataclass_fields(config_cls, given_values, prefix=(), provenance=provenance)
+    return provenance
