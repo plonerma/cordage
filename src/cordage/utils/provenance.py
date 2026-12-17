@@ -101,47 +101,24 @@ class ProvenanceNode:
     children: dict[str | int, "ProvenanceNode"] = field(default_factory=dict)
     default: DefaultContribution = None
 
+    def __post_init__(self) -> None:
+        """Copy the child map so callers keep ownership."""
+        self.children = dict(self.children or {})
+
     @classmethod
-    def mapping(
-        cls,
-        *,
-        origins: tuple[Origin, ...] = (),
-        children: Mapping[str, "ProvenanceNode"] | None = None,
-        default: DefaultContribution = None,
-    ) -> "ProvenanceNode":
+    def mapping(cls, **kw: Any) -> "ProvenanceNode":
         """Build a mapping node with string-keyed children."""
-        return cls(
-            kind="mapping",
-            origins=origins,
-            children=dict(children) if children is not None else {},
-            default=default,
-        )
+        return cls(kind="mapping", **kw)
 
     @classmethod
-    def sequence(
-        cls,
-        *,
-        origins: tuple[Origin, ...] = (),
-        children: Mapping[int, "ProvenanceNode"] | None = None,
-        default: DefaultContribution = None,
-    ) -> "ProvenanceNode":
+    def sequence(cls, **kw: Any) -> "ProvenanceNode":
         """Build a sequence node with sparse index-keyed children."""
-        return cls(
-            kind="sequence",
-            origins=origins,
-            children=dict(children) if children is not None else {},
-            default=default,
-        )
+        return cls(kind="sequence", **kw)
 
     @classmethod
-    def value(
-        cls,
-        *,
-        origins: tuple[Origin, ...] = (),
-        default: DefaultContribution = None,
-    ) -> "ProvenanceNode":
+    def value(cls, **kw: Any) -> "ProvenanceNode":
         """Build a value node (a scalar or an unordered container)."""
-        return cls(kind="value", origins=origins, default=default)
+        return cls(kind="value", **kw)
 
     @property
     def winner(self) -> Origin | None:

@@ -55,6 +55,13 @@ def test_constructors_keep_supplied_payloads():
     assert value.default is UNCAPTURED
 
 
+def test_constructors_copy_supplied_child_map():
+    children = {"a": ProvenanceNode.value()}
+    node = ProvenanceNode.mapping(children=children)
+    children["b"] = ProvenanceNode.value()
+    assert set(node.children) == {"a"}
+
+
 def test_winner_is_last_origin():
     first = Origin(kind="file", source=Path("a.json"))
     second = Origin(kind="cli")
