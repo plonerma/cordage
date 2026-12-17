@@ -140,6 +140,63 @@ class ProvenanceNode:
             None,
         )
 
+    def get(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
+        """Navigate to an explicit node; return None when absent."""
+        node: ProvenanceNode | None = self
+        for token in ConfigFieldPath(path):
+            if node is None:
+                return None
+            node = node._child(token)
+        return node
+
+    def __getitem__(self, path: ConfigFieldPathLike) -> "ProvenanceNode":
+        """Navigate to an explicit node; raise KeyError when absent."""
+        node = self.get(path)
+        if node is None:
+            msg = f"No provenance node at {ConfigFieldPath(path).format()!r}."
+            raise KeyError(msg)
+        return node
+
+    def nodes(self) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
+        """Yield (path, node) pairs, root first."""
+        return self._walk(ConfigFieldPath(()))
+
+    def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
+        """Yield recorded default values by path."""
+        for path, node in self.nodes():
+            if path and isinstance(node.default, Captured):
+                yield path, node.default.value
+
+    def unrecorded_defaults(self) -> list[ConfigFieldPath]:
+        """Paths whose default value could not be captured."""
+        return [path for path, node in self.nodes() if path and node.default is UNCAPTURED]
+
+    def overlaps_summary(self, *, limit: int = 10) -> str:
+        """Summarize overlapping fields, showing at most ``limit``."""
+        overlaps = [
+            (path, node)
+            for path, node in self.nodes()
+            if node.is_overlap and node.winner is not None and node.winner.kind != "series"
+        ]
+        if not overlaps:
+            return ""
+        shown = "; ".join(_describe_overlap(path, node) for path, node in overlaps[:limit])
+        hidden = len(overlaps) - limit
+        if hidden > 0:
+            shown = f"{shown}; and {hidden} more" if shown else f"{len(overlaps)} fields"
+        return shown
+
+    def check_overlaps(self, *, error: bool, warn: bool = False) -> None:
+        """Raise or warn about multiply-supplied fields."""
+        summary = self.overlaps_summary()
+        if not summary:
+            return
+        message = f"Config fields set by more than one source: {summary}"
+        if error:
+            raise ConfigConflictError(message)
+        if warn:
+            logger.warning("%s", message)
+
     def _child(self, token: str | int, *, create: bool = False) -> "ProvenanceNode | None":
         """Return one child, creating a mapping node on request."""
         if isinstance(token, str):
@@ -165,27 +222,6 @@ class ProvenanceNode:
             raise ConfigConflictError(msg)
         return child
 
-    def get(self, path: ConfigFieldPathLike) -> "ProvenanceNode | None":
-        """Navigate to an explicit node; return None when absent."""
-        node: ProvenanceNode | None = self
-        for token in ConfigFieldPath(path):
-            if node is None:
-                return None
-            node = node._child(token)
-        return node
-
-    def __getitem__(self, path: ConfigFieldPathLike) -> "ProvenanceNode":
-        """Navigate to an explicit node; raise KeyError when absent."""
-        node = self.get(path)
-        if node is None:
-            msg = f"No provenance node at {ConfigFieldPath(path).format()!r}."
-            raise KeyError(msg)
-        return node
-
-    def nodes(self) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
-        """Yield (path, node) pairs, root first."""
-        return self._walk(ConfigFieldPath(()))
-
     def _walk(self, path: ConfigFieldPath) -> Iterator[tuple[ConfigFieldPath, "ProvenanceNode"]]:
         yield path, self
         for key in sorted(self.children):
@@ -194,32 +230,6 @@ class ProvenanceNode:
     def clear_subtree(self) -> None:
         """Drop descendants, keeping this node's origins and default."""
         self.children.clear()
-
-    def copy(self) -> "ProvenanceNode":
-        """Return a deep copy; default payloads are shared."""
-        return ProvenanceNode(
-            kind=self.kind,
-            origins=self.origins,
-            children={key: child.copy() for key, child in self.children.items()},
-            default=self.default,
-        )
-
-    @staticmethod
-    def _build_empty_tree(value: Any) -> "ProvenanceNode":
-        """Build an empty node tree mirroring a supplied value."""
-        if isinstance(value, Mapping):
-            children = {
-                key: ProvenanceNode._build_empty_tree(item)
-                for key, item in value.items()
-                if isinstance(key, str)
-            }
-            return ProvenanceNode.mapping(children=children)
-        if isinstance(value, (list, tuple)):
-            children = {
-                index: ProvenanceNode._build_empty_tree(item) for index, item in enumerate(value)
-            }
-            return ProvenanceNode.sequence(children=children)
-        return ProvenanceNode.value()
 
     def assign_source(
         self,
@@ -246,9 +256,26 @@ class ProvenanceNode:
         node = self
         for token in tokens:
             node = node._require_child(token)
-        self._assign_whole(node, value, origin)
+        self._merge_or_replace(node, value, origin)
 
-    def _assign_whole(
+    @staticmethod
+    def _build_empty_tree(value: Any) -> "ProvenanceNode":
+        """Build an empty node tree mirroring a supplied value."""
+        if isinstance(value, Mapping):
+            children = {
+                key: ProvenanceNode._build_empty_tree(item)
+                for key, item in value.items()
+                if isinstance(key, str)
+            }
+            return ProvenanceNode.mapping(children=children)
+        if isinstance(value, (list, tuple)):
+            children = {
+                index: ProvenanceNode._build_empty_tree(item) for index, item in enumerate(value)
+            }
+            return ProvenanceNode.sequence(children=children)
+        return ProvenanceNode.value()
+
+    def _merge_or_replace(
         self,
         node: "ProvenanceNode",
         value: Any,
@@ -263,7 +290,7 @@ class ProvenanceNode:
             if value:
                 for key, item in value.items():
                     if isinstance(key, str):
-                        self._assign_whole(node._require_child(key), item, origin)
+                        self._merge_or_replace(node._require_child(key), item, origin)
                 return
         node.origins += (origin,)
         node.clear_subtree()
@@ -321,6 +348,15 @@ class ProvenanceNode:
             return False
         node.default = UNCAPTURED if value is UNCAPTURED else Captured(value)
         return True
+
+    def copy(self) -> "ProvenanceNode":
+        """Return a deep copy; default payloads are shared."""
+        return ProvenanceNode(
+            kind=self.kind,
+            origins=self.origins,
+            children={key: child.copy() for key, child in self.children.items()},
+            default=self.default,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the node tree to nested JSON data."""
@@ -403,42 +439,6 @@ class ProvenanceNode:
             else:
                 default = UNCAPTURED
         return cls(kind=kind, origins=origins, children=children, default=default)
-
-    def recorded_defaults(self) -> Iterator[tuple[ConfigFieldPath, Any]]:
-        """Yield recorded default values by path."""
-        for path, node in self.nodes():
-            if path and isinstance(node.default, Captured):
-                yield path, node.default.value
-
-    def unrecorded_defaults(self) -> list[ConfigFieldPath]:
-        """Paths whose default value could not be captured."""
-        return [path for path, node in self.nodes() if path and node.default is UNCAPTURED]
-
-    def overlaps_summary(self, *, limit: int = 10) -> str:
-        """Summarize overlapping fields, showing at most ``limit``."""
-        overlaps = [
-            (path, node)
-            for path, node in self.nodes()
-            if node.is_overlap and node.winner is not None and node.winner.kind != "series"
-        ]
-        if not overlaps:
-            return ""
-        shown = "; ".join(_describe_overlap(path, node) for path, node in overlaps[:limit])
-        hidden = len(overlaps) - limit
-        if hidden > 0:
-            shown = f"{shown}; and {hidden} more" if shown else f"{len(overlaps)} fields"
-        return shown
-
-    def check_overlaps(self, *, error: bool, warn: bool = False) -> None:
-        """Raise or warn about multiply-supplied fields."""
-        summary = self.overlaps_summary()
-        if not summary:
-            return
-        message = f"Config fields set by more than one source: {summary}"
-        if error:
-            raise ConfigConflictError(message)
-        if warn:
-            logger.warning("%s", message)
 
 
 def _describe_overlap(path: ConfigFieldPath, node: ProvenanceNode) -> str:
