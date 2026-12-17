@@ -31,8 +31,9 @@ from cordage.series_spec import (
 )
 from cordage.settings import Settings, format_output_dir
 from cordage.type_defs import ConfigClass, Status, TrialIndices
+from cordage.utils.config_updates import apply_updates
+from cordage.utils.flattening import flattened_items
 from cordage.utils.log import logger
-from cordage.utils.nested import apply_updates, flattened_items
 from cordage.utils.provenance import Origin
 
 try:

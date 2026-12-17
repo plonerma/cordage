@@ -24,9 +24,9 @@ from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
+from cordage.utils.config_updates import apply_default_updates
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.field_path import ConfigFieldPath
-from cordage.utils.nested import apply_default_updates
 from cordage.utils.provenance import ProvenanceNode
 from cordage.utils.serialization import (
     DROPPED,

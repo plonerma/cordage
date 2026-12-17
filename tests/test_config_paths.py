@@ -13,7 +13,7 @@ from cordage.runner import RunContext
 from cordage.series_spec import iter_trial_updates, normalize_series_spec
 from cordage.settings import Settings
 from cordage.utils.field_path import ConfigFieldPath
-from cordage.utils.nested import nest_items
+from cordage.utils.flattening import nest_items
 from cordage.utils.provenance import Captured, Origin, ProvenanceNode
 
 

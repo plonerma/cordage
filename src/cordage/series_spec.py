@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 
 from cordage.exceptions import SeriesSpecError
 from cordage.type_defs import TrialIndices, TrialIndicesEntry
-from cordage.utils.nested import flattened_items, nest_items
+from cordage.utils.flattening import flattened_items, nest_items
 
 # A series spec is a list of per-trial config updates, a (possibly
 # nested) dict mapping keys to lists of values, or None.

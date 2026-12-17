@@ -14,9 +14,9 @@ from cordage.exceptions import ConfigConflictError
 from cordage.series_spec import SeriesSpec
 from cordage.settings import Settings
 from cordage.type_defs import TrialIndices
+from cordage.utils.config_updates import apply_updates
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.field_path import ConfigFieldPath
-from cordage.utils.nested import apply_updates
 from cordage.utils.provenance import Origin, ProvenanceNode
 from cordage.utils.type_resolution import config_output_dir_type
 
