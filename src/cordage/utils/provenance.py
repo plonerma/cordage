@@ -5,9 +5,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
-from cordage.exceptions import ConfigConflictError, InvalidValueError
+from cordage.exceptions import ConfigConflictError, DecodingError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
+from cordage.utils.serialization import to_dict as serialize_value
 
 OriginKind = Literal["default", "file", "cli", "api", "series", "generated", "default-unknown"]
 

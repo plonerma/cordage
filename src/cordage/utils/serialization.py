@@ -34,7 +34,7 @@ deserialization_map: dict[type[Any], Callable[..., Any]] = {
     timedelta: lambda v: timedelta(seconds=v),
 }
 
-types_to_cast: list[type[Any]] = [Path, float, bool, int, str, tuple, Enum]
+types_to_cast: list[type[Any]] = [Path, float, bool, int, str, tuple, set, frozenset, Enum]
 
 
 def from_dict(data_class: type[ConfigClass], data: Mapping, *, strict: bool = True) -> ConfigClass:
@@ -73,22 +73,26 @@ def from_file(config_cls: type[ConfigClass], path: PathLike, **kwargs) -> Config
     return from_dict(config_cls, data, **kwargs)
 
 
+def _map_nested_value(value: Any, type_mapping: Mapping[type, Callable]) -> Any:
+    """Serialize one value, descending into containers."""
+    if isinstance(value, Mapping):
+        return apply_nested_type_mapping(value, type_mapping)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = [_map_nested_value(item, type_mapping) for item in value]
+        if isinstance(value, (set, frozenset)):
+            # Sets have no stable order; sort the serialized form for
+            # reproducible manifests.
+            return sorted(items, key=str)
+        return items
+    for t, func in type_mapping.items():
+        if isinstance(value, t):
+            return func(value)
+    return value
+
+
 def apply_nested_type_mapping(data: Mapping, type_mapping: Mapping[type, Callable]) -> dict:
-    result = {}
-
-    for k, v in data.items():
-        result[k] = v
-
-        if isinstance(v, Mapping):
-            result[k] = apply_nested_type_mapping(v, type_mapping)
-
-        else:
-            for t, func in type_mapping.items():
-                if isinstance(v, t):
-                    result[k] = func(v)
-                    break
-
-    return result
+    """Apply a type mapping to every leaf, including nested ones."""
+    return {k: _map_nested_value(v, type_mapping) for k, v in data.items()}
 
 
 def to_dict(data: ConfigClass | Mapping | Any) -> Any:
