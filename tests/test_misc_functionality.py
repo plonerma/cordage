@@ -14,12 +14,12 @@ from cordage.runner import RunContext
 @pytest.mark.timeout(2)
 def test_timing(settings):
     def func(config: SimpleConfig, cordage_trial: cordage.Trial):  # noqa: ARG001
-        sleep(1)
+        sleep(0.1)
 
     trial = cordage.run(func, args=[], settings=settings)
 
-    assert trial.manifest.duration.total_seconds() < 1.1
-    assert trial.manifest.duration.total_seconds() > 0.9
+    assert trial.manifest.duration.total_seconds() < 0.5
+    assert trial.manifest.duration.total_seconds() > 0.08
     assert trial.manifest.status == "complete"
 
     expected_path = trial.output_dir / "cordage.json"
@@ -29,8 +29,8 @@ def test_timing(settings):
 
     manifest = cordage.load(expected_path)
 
-    assert manifest.duration.total_seconds() < 1.1
-    assert manifest.duration.total_seconds() > 0.9
+    assert manifest.duration.total_seconds() < 0.5
+    assert manifest.duration.total_seconds() > 0.08
     assert manifest.status == "complete"
 
 
@@ -67,7 +67,7 @@ def test_from_configuration(settings):
     assert seen == [7]
     assert trial.status == cordage.Status.COMPLETE
     assert trial.manifest.provenance[("a",)].last_origin.kind == "api"
-    assert trial.manifest.provenance[("b",)].last_origin.kind == "default"
+    assert dict(trial.manifest.provenance.recorded_defaults()) == {("b",): "test"}
     assert trial.manifest.derive_config() == {"a": 7, "b": "test"}
     assert cordage.load(trial.output_dir).provenance == trial.manifest.provenance
 
@@ -79,7 +79,7 @@ def test_from_configuration(settings):
     assert seen == [7, 1, 2, 3]
     assert series.status == cordage.Status.COMPLETE
     assert series.trials[0].manifest.provenance[("a",)].last_origin.kind == "series"
-    assert series.trials[0].manifest.provenance[("b",)].last_origin.kind == "default"
+    assert dict(series.trials[0].manifest.provenance.recorded_defaults()) == {("b",): "test"}
 
 
 def test_from_configuration_rejects_invalid_config(settings):

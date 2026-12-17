@@ -2,6 +2,7 @@
 
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,11 @@ from cordage.utils.provenance import (
     ProvenanceNode,
     Uncaptured,
 )
+
+
+def paths_with_origins(tree: ProvenanceNode) -> set[tuple[Any, ...]]:
+    """Config paths whose nodes in the tree have recorded origins."""
+    return {tuple(path) for path, node in tree.walk() if path and node.origins}
 
 
 def test_mapping_node_has_only_mapping_children():
@@ -464,3 +470,52 @@ def test_empty_sequence_round_trips():
 def test_from_dict_rejects_malformed_nodes(data):
     with pytest.raises(DecodingError):
         ProvenanceNode.from_dict(data)
+
+
+def test_record_source_with_ignore():
+    tree = ProvenanceNode.mapping()
+    first = Origin(kind="file", source=Path("a.json"))
+    second = Origin(kind="cli")
+
+    tree.record_source(("alpha",), 1, first)
+    tree.record_source(("alpha",), 2, second)
+    tree.record_source(("beta",), 3, second)
+    tree.record_source(("gamma",), 4, second, ignore=["gamma"])
+
+    assert tree[("alpha",)].origins == (first, second)
+    assert tree[("beta",)].origins == (second,)
+    assert ("gamma",) not in paths_with_origins(tree)
+
+
+def test_replaced_subtree_is_pruned():
+    tree = ProvenanceNode.mapping()
+    file_origin = Origin(kind="file", source=Path("a.json"))
+    tree.record_source(("training",), {"lr": 1, "batch_size": 32}, file_origin)
+
+    tree.record_source(("training",), "scalar", Origin(kind="cli"))
+
+    assert paths_with_origins(tree) == {("training",)}
+    assert tree[("training",)].origins == (Origin(kind="cli"),)
+
+    tree.record_source(("training",), {"lr": 1}, file_origin)
+
+    assert paths_with_origins(tree) == {("training",), ("training", "lr")}
+    assert tree[("training", "lr")].origins == (file_origin,)
+
+
+def test_overlaps_summary_limits_examples():
+    tree = ProvenanceNode.mapping()
+
+    assert tree.overlaps_summary() == ""
+
+    for i in range(12):
+        name = f"field{i}"
+        tree.record_source((name,), 1, Origin(kind="file", source=Path(f"{i}.json")))
+        tree.record_source((name,), 2, Origin(kind="cli"))
+
+    summary = tree.overlaps_summary(limit=3)
+
+    assert "'field0'" in summary
+    assert "'field10'" in summary  # walk() sorts keys lexicographically
+    assert "'field2'" not in summary
+    assert "and 9 more" in summary

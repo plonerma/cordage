@@ -158,7 +158,9 @@ def merge_config_sources(sources: Sequence[ConfigSource], *, settings: Settings)
     trial_indices: TrialIndices | None = None
 
     for source in sources:
-        updates = [(path, value) for path, value in source.updates if path[0] not in ignored_keys]
+        # Reserved keys stay in the config (config-only) or were
+        # already extracted (normal); only provenance is filtered.
+        updates = source.updates
         apply_updates(base_config, updates)
         origins.record_source_batch(updates, source.origin, ignore=ignored_keys)
         if settings.config_only:
