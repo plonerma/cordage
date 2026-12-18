@@ -79,7 +79,7 @@ class Settings:
     # None selects the format default (cordage.json / manifest.json).
     manifest_name: str | None = None
     prefix: str = DEFAULT_PREFIX
-    result_spill_max_bytes: int = 65536
+    result_max_inline_bytes: int = 65536
 
     # Determines the logging behavior
     logging_use: bool = True
@@ -111,8 +111,8 @@ class Settings:
         return tuple(key for key in self.reserved_keys() if key != self.param_name_output_dir)
 
     def validate_format_strings(self) -> None:
-        if self.result_spill_max_bytes < 0:
-            msg = "result_spill_max_bytes must not be negative."
+        if self.result_max_inline_bytes < 0:
+            msg = "result_max_inline_bytes must not be negative."
             raise InvalidValueError(msg)
         if self.out not in available_formats():
             msg = f"Unknown output format {self.out!r}."

@@ -128,7 +128,7 @@ class TestSettingsBlock:
             "strict_mode",
             "overlap_error",
             "config_only",
-            "result_spill_max_bytes",
+            "result_max_inline_bytes",
             "out",
             "manifest_name",
             "prefix",

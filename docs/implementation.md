@@ -22,7 +22,7 @@ __init__ / cli / runner  →  experiment / store / logging_setup  →  manifest 
   run-scoped handler attachment. Neither imports `experiment`.
 - `formats/` holds the writer/reader registry; `manifest.py` delegates
   persistence to it, and formats never import `experiment`.
-- `formats/payload.py` prepares the sanitized record and spill decisions;
+- `formats/payload.py` prepares the sanitized record and result-file decisions;
   format modules only encode the prepared payload.
 - `runner.py` owns argument parsing and the call loop (`RunContext`,
   `run_experiment`). It imports `experiment` (never the other way round).
@@ -37,7 +37,7 @@ __init__ / cli / runner  →  experiment / store / logging_setup  →  manifest 
 | Concern | Module |
 |---|---|
 | Generic Python value ⇄ plain JSON-compatible data | `utils/plain_value_conversion.py` (`to_dict`, `from_dict`, `sanitize_plain_value`) |
-| Record → prepared payload (defaults, result/spill) | `formats/payload.py` |
+| Record → prepared payload (defaults, result/result file) | `formats/payload.py` |
 | JSON encoding | `formats/json.py` |
 | JSON-LD encoding + RDF entities | `formats/rdf.py` |
 | Registry + dispatch | `formats/__init__.py` |
