@@ -129,8 +129,35 @@ class Manifest(AnnotationsMixin):
 
         return self.end_time - self.start_time
 
-    def replace(self, **changes) -> "Manifest":
-        return dataclass_replace(self, **changes)
+    def replace_for_trial(
+        self,
+        *,
+        configuration: dict[str, Any] | None = None,
+        additional_info: dict[str, Any] | None = None,
+        provenance: ProvenanceNode | None = None,
+    ) -> "Manifest":
+        """Return a new Manifest for one trial of this series.
+
+        Every field is inherited except the trial-specific ones:
+        `output_dir`, `parent_dir`, `configuration`, `additional_info`,
+        `annotations` and `status` are reset. Provenance defaults to a
+        copy of this record's tree. Mutable values are passed through
+        as supplied, so callers wanting isolation provide the copies.
+        """
+        if additional_info is not None and not isinstance(additional_info, dict):
+            msg = f"additional_info must be a dict, got {type(additional_info).__name__}"
+            raise TypeError(msg)
+
+        return dataclass_replace(
+            self,
+            output_dir=None,
+            configuration={} if configuration is None else configuration,
+            additional_info={} if additional_info is None else additional_info,
+            annotations={},
+            status=Status.UNKNOWN,
+            parent_dir=None,
+            provenance=self.provenance.copy() if provenance is None else provenance,
+        )
 
     @property
     def is_series(self) -> bool:

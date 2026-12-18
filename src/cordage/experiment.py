@@ -13,6 +13,7 @@ from typing import (
     Any,
     Generic,
     Literal,
+    TypeVar,
     overload,
 )
 
@@ -37,10 +38,43 @@ from cordage.utils.flattening import flattened_items
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
 
+ExperimentT = TypeVar("ExperimentT", bound="Experiment[Any]")
+
 
 class Experiment(Generic[ConfigClass]):
     # Non-singular trials leave warnings to their series.
     warn_overlaps: bool = True
+
+    @staticmethod
+    def _record_from_args(
+        manifest: Manifest | None, fields: dict[str, Any], message: str
+    ) -> Manifest:
+        """Resolve manifest-or-fields construction in one place."""
+        if manifest is not None:
+            if fields:
+                raise TypeError(message)
+            return manifest
+        return Manifest(**fields)
+
+    @classmethod
+    def from_manifest(
+        cls: type[ExperimentT],
+        manifest: Manifest,
+        *,
+        config_cls: type[ConfigClass] | None = None,
+    ) -> ExperimentT:
+        """Wrap an existing record with this lifecycle class."""
+        return cls(manifest, config_cls=config_cls)
+
+    @classmethod
+    def from_fields(
+        cls: type[ExperimentT],
+        *,
+        config_cls: type[ConfigClass] | None = None,
+        **fields: Any,
+    ) -> ExperimentT:
+        """Build a new lifecycle object from manifest fields."""
+        return cls(config_cls=config_cls, **fields)
 
     def __init__(
         self,
@@ -49,14 +83,8 @@ class Experiment(Generic[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **manifest_fields,
     ) -> None:
-        if manifest is not None:
-            if manifest_fields:
-                msg = "Pass either a Manifest or keyword arguments, not both."
-                raise TypeError(msg)
-            self.manifest = manifest
-        else:
-            self.manifest = Manifest(**manifest_fields)
-
+        message = "Pass either a Manifest or keyword arguments, not both."
+        self.manifest = self._record_from_args(manifest, manifest_fields, message)
         self.config_cls: type[ConfigClass] | None = config_cls
         self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
 
@@ -260,14 +288,11 @@ class Trial(Experiment[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **kw,
     ) -> None:
-        if manifest is not None:
-            if len(kw) == 0 and config is None:
-                super().__init__(manifest, config_cls=config_cls)
-            else:
-                msg = "If manifest are provided, config and additional keywords can not be set."
-                raise TypeError(msg)
-        else:
-            super().__init__(configuration=config, config_cls=config_cls, **kw)
+        message = "If manifest are provided, config and additional keywords can not be set."
+        if config is not None or (manifest is None and "configuration" not in kw):
+            kw["configuration"] = config
+        record = self._record_from_args(manifest, kw, message)
+        super().__init__(record, config_cls=config_cls)
 
     def start(self) -> None:
         super().start()
@@ -297,26 +322,20 @@ class Series(Experiment[ConfigClass]):
         **kw,
     ) -> None:
         self.trials = []
-        if manifest is not None:
-            if len(kw) != 0 or base_config is not None or series_spec is not None:
-                msg = (
-                    "If a Manifest is provided, `base_config`, `series_spec` "
-                    "and additional keywords cannot be set."
-                )
-                raise TypeError(msg)
-            super().__init__(manifest, config_cls=config_cls)
-        else:
-            series_spec = normalize_series_spec(series_spec)
-
-            super().__init__(
-                configuration={
-                    "base_config": base_config,
-                    "series_spec": series_spec,
-                    "trial_indices": trial_indices,
-                },
-                config_cls=config_cls,
-                **kw,
-            )
+        message = (
+            "If a Manifest is provided, `base_config`, `series_spec` "
+            "and additional keywords cannot be set."
+        )
+        if manifest is None:
+            kw["configuration"] = {
+                "base_config": base_config,
+                "series_spec": normalize_series_spec(series_spec),
+                "trial_indices": trial_indices,
+            }
+        elif base_config is not None or series_spec is not None or kw:
+            raise TypeError(message)
+        record = self._record_from_args(manifest, kw, message)
+        super().__init__(record, config_cls=config_cls)
 
         validate_series_spec(self.series_spec)
         self.make_all_trials()
@@ -401,27 +420,7 @@ class Series(Experiment[ConfigClass]):
         return len(self.trials)
 
     def make_trial(self, **kw) -> "Trial[ConfigClass]":
-        additional_info = kw.pop("additional_info", None)
-
-        fields_to_update: dict[str, Any] = {
-            "output_dir": None,
-            "configuration": {},
-            "additional_info": {},
-            "annotations": {},
-            "status": Status.UNKNOWN,
-            "parent_dir": None,
-            "provenance": self.manifest.provenance.copy(),
-            **kw,
-        }
-
-        trial_manifest = self.manifest.replace(**fields_to_update)
-
-        if additional_info is not None:
-            if not isinstance(additional_info, dict):
-                msg = f"additional_info must be a dict, got {type(additional_info).__name__}"
-                raise TypeError(msg)
-            trial_manifest.additional_info.update(additional_info)
-
+        trial_manifest = self.manifest.replace_for_trial(**kw)
         trial = Trial(trial_manifest, config_cls=self.config_cls)
         trial.warn_overlaps = self.series_spec is None
         return trial

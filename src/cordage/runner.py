@@ -269,7 +269,7 @@ class RunContext:
         if not self.settings.config_only:
             series_kw["output_dir"] = inputs.output_dir
 
-        series: Series = Series(
+        series: Series = Series.from_fields(
             series_spec=inputs.series_spec,
             trial_indices=inputs.trial_indices,
             base_config=inputs.base_config,
