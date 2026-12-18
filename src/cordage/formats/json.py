@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING, Any
 
 from cordage.annotations import load_annotations
 from cordage.exceptions import CordageError
+from cordage.formats import payload
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.log import logger
-from cordage.utils.serialization import DROPPED, sanitize_for_json
 
 if TYPE_CHECKING:
     from cordage.manifest import Manifest
@@ -41,16 +41,12 @@ def save_manifest(manifest: "Manifest") -> None:
     path = manifest_path(manifest.output_dir, manifest.settings)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    data = manifest.to_dict()
-    for key, value in list(data.items()):
-        cleaned = sanitize_for_json(value, key)
-        if cleaned is DROPPED:
-            data.pop(key)
-        else:
-            data[key] = cleaned
+    prepared = payload.prepare_manifest(manifest)
+    if prepared.spill is not None:
+        payload.write_spill(*prepared.spill)
 
     with atomic_write(path) as fp:
-        json.dump(data, fp, indent=4)
+        json.dump(prepared.data, fp, indent=4)
 
 
 def load_manifest(
@@ -63,7 +59,15 @@ def load_manifest(
     if path.suffix != ".json":
         path = path / filename(settings)
 
-    manifest = record_cls.from_dict(read_dict_from_file(path))
+    raw = dict(read_dict_from_file(path))
+    result_ref = raw.pop("result_ref", None)
+    raw.pop("result_type", None)
+    manifest = record_cls.from_dict(raw)
+    if result_ref is not None:
+        try:
+            manifest.result = payload.read_spill(path.parent / str(result_ref))
+        except OSError:
+            logger.warning("Could not read spilled result %s", result_ref)
 
     if manifest.output_dir != path.parent:
         logger.info(

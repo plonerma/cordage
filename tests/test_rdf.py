@@ -1,7 +1,7 @@
 """Tests for the RDF (JSON-LD) output format."""
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from config_classes import SimpleConfig
 from rdflib import Dataset, Graph, Literal, Namespace, URIRef
@@ -17,14 +17,25 @@ SC = Namespace("http://schema.org/")
 XSD_NS = Namespace("http://www.w3.org/2001/XMLSchema#")
 
 
-def _run_rdf(tmp_path, config_cls=SimpleConfig, args=None):
+def _run_rdf(tmp_path, config_cls=SimpleConfig, args=None, settings=None):
     def func(config: config_cls):
         pass
 
     return cordage.run(
         func,
         args=[] if args is None else args,
-        settings=Settings(out="rdf", base_output_dir=tmp_path),
+        settings=Settings(out="rdf", base_output_dir=tmp_path) if settings is None else settings,
+    )
+
+
+def _run_with_result(tmp_path, result, settings=None):
+    def func(config: SimpleConfig):  # noqa: ARG001
+        return result
+
+    return cordage.run(
+        func,
+        args=[],
+        settings=Settings(out="rdf", base_output_dir=tmp_path) if settings is None else settings,
     )
 
 
@@ -168,3 +179,72 @@ def test_rdf_writer_records_unrecorded_fields(tmp_path):
     nodes = list(graph.objects(config, CORDAGE.unrecordedConfigField))
     assert [str(next(graph.objects(node, SC.name))) for node in nodes] == ["a"]
     assert next(graph.objects(config, CORDAGE.allConfigValuesRecorded)) == Literal(False)
+
+
+def test_rdf_writer_records_inline_result(tmp_path):
+    exp = _run_with_result(tmp_path, {"loss": 0.2})
+    graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
+    assert exp.manifest.run_id is not None
+    result = URIRef(f"{exp.manifest.run_id}#result")
+
+    assert (result, RDF.type, CORDAGE.Result) in graph
+    assert (result, RDF.type, URIRef("http://www.w3.org/ns/prov#Entity")) in graph
+    value = next(graph.objects(result, RDF.value))
+    assert isinstance(value, Literal)
+    assert value.datatype == URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON")
+    assert json.loads(str(value)) == {"loss": 0.2}
+    assert list(graph.objects(result, CORDAGE.resultPath)) == []
+
+
+def test_rdf_writer_spills_large_result(tmp_path):
+    settings = Settings(out="rdf", base_output_dir=tmp_path, result_spill_max_bytes=1)
+    exp = _run_with_result(tmp_path, {"loss": 0.2}, settings=settings)
+    graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
+    assert exp.manifest.run_id is not None
+    result = URIRef(f"{exp.manifest.run_id}#result")
+
+    assert next(graph.objects(result, CORDAGE.resultPath)) == Literal("cordage-result.json")
+    assert list(graph.objects(result, RDF.value)) == []
+    assert json.loads((exp.output_dir / "cordage-result.json").read_text()) == {"loss": 0.2}
+
+
+def test_legacy_writer_spills_large_result(settings):
+    settings = replace(settings, result_spill_max_bytes=1)
+
+    def func(config: SimpleConfig):  # noqa: ARG001
+        return {"loss": 0.2}
+
+    exp = cordage.run(func, args=[], settings=settings)
+    data = json.loads((exp.output_dir / "cordage.json").read_text())
+
+    assert data["result_ref"] == "cordage-result.json"
+    assert data["result"] is None
+    assert json.loads((exp.output_dir / "cordage-result.json").read_text()) == {"loss": 0.2}
+    assert cordage.load(exp.output_dir / "cordage.json").result == {"loss": 0.2}
+
+
+def test_rdf_writer_records_unserializable_result(tmp_path):
+    class Opaque:
+        pass
+
+    exp = _run_with_result(tmp_path, Opaque())
+    graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
+    assert exp.manifest.run_id is not None
+    result = URIRef(f"{exp.manifest.run_id}#result")
+
+    assert "Opaque" in str(next(graph.objects(result, CORDAGE.valueType)))
+    assert list(graph.objects(result, RDF.value)) == []
+
+
+def test_rdf_writer_lists_dropped_result_fields(tmp_path):
+    class Opaque:
+        pass
+
+    exp = _run_with_result(tmp_path, {"keep": 1, "drop": Opaque()})
+    graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
+    assert exp.manifest.run_id is not None
+    result = URIRef(f"{exp.manifest.run_id}#result")
+
+    nodes = list(graph.objects(result, CORDAGE.unrecordedResultField))
+    assert [str(next(graph.objects(node, SC.name))) for node in nodes] == ["drop"]
+    assert str(next(graph.objects(nodes[0], CORDAGE.valueType))).endswith("Opaque")

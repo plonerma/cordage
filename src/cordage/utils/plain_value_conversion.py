@@ -1,4 +1,8 @@
-"""Dataclass <-> dict serialization."""
+"""Convert Python values and dataclasses to plain JSON-compatible data.
+
+No Cordage record or format knowledge: the module only maps values and
+dataclasses to/from plain dict/list/str structures.
+"""
 
 import dataclasses
 from collections.abc import Callable, Mapping
@@ -116,8 +120,10 @@ def to_file(dataclass_instance: Any, path: PathLike) -> None:
     write_dict_to_file(path, to_dict(dataclass_instance))
 
 
-def sanitize_for_json(value: Any, path: str = "result") -> Any:
-    """Recursively drop anything that is not JSON-serializable.
+def sanitize_plain_value(
+    value: Any, path: str = "result", *, dropped: list[tuple[str, str]] | None = None
+) -> Any:
+    """Recursively drop anything not representable as a plain value.
 
     Dicts and lists are descended into; keys/items that cannot be
     serialized are removed, and a warning naming the offending path and
@@ -131,6 +137,8 @@ def sanitize_for_json(value: Any, path: str = "result") -> Any:
     if isinstance(value, float):
         if not isfinite(value):
             logger.warning("Dropping non-finite float at %s", path)
+            if dropped is not None:
+                dropped.append((path, "float"))
             return DROPPED
         return value
 
@@ -141,8 +149,10 @@ def sanitize_for_json(value: Any, path: str = "result") -> Any:
                 logger.warning(
                     "Dropping non-string key %r at %s (type %s)", key, path, type(key).__name__
                 )
+                if dropped is not None:
+                    dropped.append((f"{path}.{key!r}", type(key).__name__))
                 continue
-            sanitized = sanitize_for_json(item, f"{path}.{key}")
+            sanitized = sanitize_plain_value(item, f"{path}.{key}", dropped=dropped)
             if sanitized is not DROPPED:
                 out[key] = sanitized
         return out
@@ -150,10 +160,12 @@ def sanitize_for_json(value: Any, path: str = "result") -> Any:
     if isinstance(value, (list, tuple, set)):
         out = []
         for i, item in enumerate(value):
-            sanitized = sanitize_for_json(item, f"{path}[{i}]")
+            sanitized = sanitize_plain_value(item, f"{path}[{i}]", dropped=dropped)
             if sanitized is not DROPPED:
                 out.append(sanitized)
         return out
 
     logger.warning("Dropping non-serializable value at %s (type %s)", path, type(value).__name__)
+    if dropped is not None:
+        dropped.append((path, type(value).__name__))
     return DROPPED

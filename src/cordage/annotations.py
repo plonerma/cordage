@@ -16,7 +16,7 @@ from typing import Any
 from cordage.exceptions import CordageError
 from cordage.utils.atomic_io import atomic_write
 from cordage.utils.log import logger
-from cordage.utils.serialization import sanitize_for_json
+from cordage.utils.plain_value_conversion import sanitize_plain_value
 
 TAG_PATTERN = re.compile(r"\B#(\w*[a-zA-Z]+\w*)")
 
@@ -31,7 +31,7 @@ def save_annotations(path: PathLike, annotations: dict[str, Any]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_write(path) as fp:
-        json.dump(sanitize_for_json(annotations, "annotations"), fp, indent=4)
+        json.dump(sanitize_plain_value(annotations, "annotations"), fp, indent=4)
 
 
 def load_annotations(path: PathLike) -> dict[str, Any]:

@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 import cordage
 from cordage import Settings
-from cordage.utils.serialization import to_dict
+from cordage.utils.plain_value_conversion import to_dict
 
 
 def test_settings(settings: "DataclassInstance"):

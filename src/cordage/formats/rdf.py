@@ -17,13 +17,12 @@ from rdflib.namespace import PROV, RDF, XSD
 
 from cordage.__about__ import __version__
 from cordage.exceptions import CordageError
+from cordage.formats import payload
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
-from cordage.utils.field_path import ConfigFieldPath
-from cordage.utils.flattening import flattened_items
-from cordage.utils.serialization import DROPPED, sanitize_for_json
 
 if TYPE_CHECKING:
+    from cordage.formats.payload import PreparedManifest
     from cordage.manifest import Manifest
     from cordage.settings import Settings
     from cordage.utils.provenance import Origin
@@ -114,7 +113,11 @@ def _origin_node(
 
 
 def _add_config_fields(
-    manifest: "Manifest", graph: Graph, run: URIRef, children: Namespace
+    manifest: "Manifest",
+    prepared: "PreparedManifest",
+    graph: Graph,
+    run: URIRef,
+    children: Namespace,
 ) -> None:
     config = children.configuration
     graph.add((config, RDF.type, PROV.Entity))
@@ -122,10 +125,9 @@ def _add_config_fields(
     graph.add((run, PROV.used, config))
     graph.add((config, CORDAGE.allConfigValuesRecorded, Literal(manifest.resolved_complete)))
 
-    values = {
-        ConfigFieldPath(path).format(): value for path, value in flattened_items(manifest.config())
-    }
+    values = prepared.config_values
     unrecorded = {path.format() for path in manifest.skipped_fields()}
+    unrecorded |= {name for name, _ in prepared.config_dropped}
     origin_cache: dict[str, URIRef] = {}
 
     for index, (path, node) in enumerate(manifest.provenance.walk(), start=1):
@@ -150,11 +152,7 @@ def _add_config_fields(
 
         if name not in values:
             continue
-        cleaned = sanitize_for_json(values[name], name)
-        if cleaned is DROPPED:
-            unrecorded.add(name)
-            continue
-        graph.add((record, SC.value, _value_literal(cleaned)))
+        graph.add((record, SC.value, _value_literal(values[name])))
 
     for index, name in enumerate(sorted(unrecorded), start=1):
         record = children[f"unrecorded-field-{index}"]
@@ -162,6 +160,34 @@ def _add_config_fields(
         graph.add((record, SC.name, Literal(name)))
         graph.add((record, CORDAGE.valueType, Literal("unknown")))
         graph.add((config, CORDAGE.unrecordedConfigField, record))
+
+
+def _add_result(
+    prepared: "PreparedManifest", graph: Graph, run: URIRef, children: Namespace
+) -> None:
+    result = children.result
+    graph.add((result, RDF.type, CORDAGE.Result))
+    graph.add((result, RDF.type, PROV.Entity))
+    graph.add((result, PROV.wasGeneratedBy, run))
+
+    data = prepared.data
+    result_type = data.get("result_type")
+    if result_type is not None:
+        graph.add((result, CORDAGE.valueType, Literal(result_type)))
+        return
+
+    result_ref = data.get("result_ref")
+    if result_ref is not None:
+        graph.add((result, CORDAGE.resultPath, Literal(result_ref)))
+    elif prepared.result_text is not None:
+        graph.add((result, RDF.value, Literal(prepared.result_text, datatype=RDF.JSON)))
+
+    for index, (name, type_name) in enumerate(prepared.result_dropped, start=1):
+        node = children[f"unrecorded-result-{index}"]
+        graph.add((node, RDF.type, CORDAGE.unrecordedResultField))
+        graph.add((node, SC.name, Literal(name)))
+        graph.add((node, CORDAGE.valueType, Literal(type_name)))
+        graph.add((result, CORDAGE.unrecordedResultField, node))
 
 
 def save_manifest(manifest: "Manifest") -> None:
@@ -211,7 +237,12 @@ def save_manifest(manifest: "Manifest") -> None:
     graph.add((agent, SC.softwareVersion, Literal(__version__)))
     graph.add((agent, CORDAGE.pythonVersion, Literal(platform.python_version())))
     graph.add((run, PROV.wasAssociatedWith, agent))
-    _add_config_fields(manifest, graph, run, children)
+
+    prepared = payload.prepare_manifest(manifest)
+    if prepared.spill is not None:
+        payload.write_spill(*prepared.spill)
+    _add_config_fields(manifest, prepared, graph, run, children)
+    _add_result(prepared, graph, run, children)
 
     text = graph.serialize(format="json-ld", context=CONTEXT, indent=2)
     with atomic_write(path) as fp:

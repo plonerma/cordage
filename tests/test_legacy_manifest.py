@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import cordage
-from cordage.utils.serialization import to_dict
+from cordage.utils.plain_value_conversion import to_dict
 
 
 @dataclass
@@ -128,6 +128,7 @@ class TestSettingsBlock:
             "strict_mode",
             "overlap_error",
             "config_only",
+            "result_spill_max_bytes",
             "out",
             "manifest_name",
             "prefix",

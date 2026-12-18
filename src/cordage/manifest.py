@@ -25,8 +25,8 @@ from cordage.settings import Settings
 from cordage.type_defs import Status
 from cordage.utils.config_updates import apply_default_updates
 from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.plain_value_conversion import from_dict, to_dict
 from cordage.utils.provenance import ProvenanceNode
-from cordage.utils.serialization import from_dict, to_dict
 from cordage.utils.type_resolution import config_output_dir_type
 
 if TYPE_CHECKING:

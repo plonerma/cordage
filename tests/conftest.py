@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from cordage import Settings
-from cordage.utils.serialization import from_dict as config_from_dict
+from cordage.utils.plain_value_conversion import from_dict as config_from_dict
 
 
 @pytest.fixture

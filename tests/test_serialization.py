@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
-from cordage.utils.serialization import from_dict, to_dict
+from cordage.utils.plain_value_conversion import from_dict, to_dict
 
 
 class Colour(Enum):

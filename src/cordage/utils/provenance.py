@@ -9,7 +9,7 @@ from typing import Any, Literal, TypeAlias, get_args
 from cordage.exceptions import ConfigConflictError, DecodingError, InvalidValueError
 from cordage.utils.field_path import ConfigFieldPath, ConfigFieldPathLike
 from cordage.utils.log import logger
-from cordage.utils.serialization import to_dict as serialize_value
+from cordage.utils.plain_value_conversion import to_dict as serialize_value
 
 OriginKind = Literal["default", "file", "cli", "api", "series", "generated"]
 DefaultMechanism = Literal["literal", "factory", "initvar"]
