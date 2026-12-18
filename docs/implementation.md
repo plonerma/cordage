@@ -18,8 +18,11 @@ __init__ / cli / runner  →  experiment / store / logging_setup  →  manifest 
 - `series_spec.py` performs no I/O.
 - `experiment.py` owns the run lifecycle (`start`/`end`, output-directory
   creation) and the executable record flavors (`Trial`, `Series`).
-- `store.py` owns the read API (`load`/`scan`); `logging_setup.py` owns
-  run-scoped handler attachment. Neither imports `experiment`.
+- `store.py` owns the read API (`load`/`scan` and `ManifestCollection`);
+  `logging_setup.py` owns run-scoped handler attachment. Neither imports
+  `experiment`.
+- `dataset.py` is the internal engine behind the collection's lazy rdflib
+  Dataset: one named graph per run, per-file base IRIs and no upward imports.
 - `formats/` holds the writer/reader registry; `manifest.py` delegates
   persistence to it, and formats never import `experiment`.
 - `formats/payload.py` prepares the sanitized record and result-file decisions;

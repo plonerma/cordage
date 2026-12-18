@@ -95,7 +95,7 @@ def test_build_dataset_rejects_duplicate_run_ids(tmp_path):
     shutil.copy(experiment.output_dir / "manifest.json", other / "manifest.json")
 
     with pytest.raises(ManifestLoadError, match="Duplicate run UUID"):
-        build_dataset(tmp_path)
+        build_dataset(tmp_path, errors="raise")
 
 
 def _write_manifest(directory, run_id, name):

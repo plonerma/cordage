@@ -315,7 +315,7 @@ def load_manifest(
         raise CordageError(msg)
 
     candidate = Path(path)
-    if candidate.suffix != ".json":
+    if candidate.is_dir():
         candidate = candidate / filename(settings)
     if not candidate.is_file():
         msg = f"Manifest not found: {candidate}"

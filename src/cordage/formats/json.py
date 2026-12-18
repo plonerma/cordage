@@ -56,7 +56,7 @@ def load_manifest(
     settings: "Settings | None" = None,
 ) -> "Manifest":
     path = Path(path)
-    if path.suffix != ".json":
+    if path.is_dir():
         path = path / filename(settings)
 
     raw = dict(read_dict_from_file(path))

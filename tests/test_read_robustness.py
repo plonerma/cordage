@@ -22,7 +22,6 @@ def _no_op(config: SimpleConfig):
     pass
 
 
-@pytest.mark.xfail(strict=True, reason="scan() misses a manifest in the scanned root (#236).")
 def test_scan_includes_manifest_in_scanned_root(settings):
     experiment = cordage.run(_no_op, args=[], settings=settings)
 
@@ -57,7 +56,6 @@ def test_series_members_are_in_trial_index_order(settings, tmp_path):
     assert [m.additional_info["trial_index"] for m in parent.members()] == [1, 2, 10]
 
 
-@pytest.mark.xfail(strict=True, reason="a .json directory is treated as a manifest file (#243).")
 def test_load_accepts_output_directory_ending_in_json(settings, tmp_path):
     output_dir = tmp_path / "run.json"
     cordage.run(_no_op, args=["--output_dir", str(output_dir)], settings=settings)
