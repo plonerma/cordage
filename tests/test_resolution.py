@@ -8,8 +8,8 @@ from typing import Annotated, Any, ClassVar, Optional, Union, cast
 import cordage
 from cordage.config_resolution import resolve_defaults_with_provenance
 from cordage.utils.log import logger
+from cordage.utils.plain_value_conversion import from_dict
 from cordage.utils.provenance import UNCAPTURED, Captured, Origin, ProvenanceNode
-from cordage.utils.serialization import from_dict
 
 # A module-level alias named like a ClassVar, but an ordinary type.
 ClassVarValue = float

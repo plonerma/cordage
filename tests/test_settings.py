@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 import cordage
 from cordage import Settings
-from cordage.utils.serialization import to_dict
+from cordage.utils.plain_value_conversion import to_dict
 
 
 def test_settings(settings: "DataclassInstance"):
@@ -77,7 +77,7 @@ def test_explicit_nested_settings_still_wins(settings, tmp_path):
     settings = dataclasses.replace(settings, output_dir_format="parent{collision_suffix}")
 
     other = dataclasses.replace(
-        cordage.Settings(),
+        cordage.Settings(out="json"),
         base_output_dir=tmp_path / "other-base",
         output_dir_format="explicit{collision_suffix}",
     )

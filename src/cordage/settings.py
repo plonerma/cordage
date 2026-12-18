@@ -6,10 +6,11 @@ from pathlib import Path
 from typing import Any, ClassVar, Union
 
 from cordage.exceptions import InvalidValueError
+from cordage.formats import DEFAULT_OUT, DEFAULT_PREFIX, available_formats
 from cordage.run_stack import current_experiment
 from cordage.utils.log import logger
-from cordage.utils.serialization import from_dict as config_from_dict
-from cordage.utils.serialization import from_file as config_from_file
+from cordage.utils.plain_value_conversion import from_dict as config_from_dict
+from cordage.utils.plain_value_conversion import from_file as config_from_file
 
 
 def resolve_settings(settings: "Settings | PathLike | dict | str | None") -> "Settings":
@@ -74,6 +75,12 @@ class Settings:
 
     config_only: bool = False
 
+    out: str = DEFAULT_OUT
+    # None selects the format default (cordage.json / manifest.json).
+    manifest_name: str | None = None
+    prefix: str = DEFAULT_PREFIX
+    result_spill_max_bytes: int = 65536
+
     # Determines the logging behavior
     logging_use: bool = True
     logging_to_stream: bool = True
@@ -104,6 +111,13 @@ class Settings:
         return tuple(key for key in self.reserved_keys() if key != self.param_name_output_dir)
 
     def validate_format_strings(self) -> None:
+        if self.result_spill_max_bytes < 0:
+            msg = "result_spill_max_bytes must not be negative."
+            raise InvalidValueError(msg)
+        if self.out not in available_formats():
+            msg = f"Unknown output format {self.out!r}."
+            raise InvalidValueError(msg)
+
         dummy_time = datetime.now(timezone.utc).astimezone()
 
         format_output_dir(

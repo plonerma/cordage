@@ -18,8 +18,8 @@ import pytest
 
 from cordage.config_resolution import resolve_defaults_with_provenance
 from cordage.utils.config_updates import apply_default_updates
+from cordage.utils.plain_value_conversion import from_dict
 from cordage.utils.provenance import UNCAPTURED, ProvenanceNode
-from cordage.utils.serialization import from_dict
 
 OMIT = object()
 

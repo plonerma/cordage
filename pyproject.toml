@@ -25,6 +25,7 @@ dependencies = [
   "docstring_parser",
   "colorlog",
   "dacite>=1.9.3",
+  "rdflib>=7.1",
   "toml",
   "ruamel.yaml",
 ]

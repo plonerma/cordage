@@ -2,8 +2,10 @@ from os import PathLike
 from pathlib import Path
 from typing import Literal
 
+from cordage import formats
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest
+from cordage.settings import Settings
 from cordage.utils.log import logger
 
 
@@ -23,7 +25,7 @@ def load(
     is available as `__cause__`.
     """
     try:
-        manifest = load_manifest(path)
+        manifest = load_manifest(path, settings=Settings())
         manifest.load_annotations()
         if load_series_trials and manifest.is_series:
             manifest.members()
@@ -53,19 +55,21 @@ def scan(
 
     results_path = Path(results_path)
 
-    candidates = [
-        p.parent
-        for p in results_path.rglob("*/cordage.json")
-        if not (
-            skip_hidden
-            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-        )
-    ]
+    parents: set[Path] = set()
+    for name in formats.manifest_names():
+        for p in results_path.rglob(f"*/{name}"):
+            if skip_hidden and any(
+                part.startswith(".") for part in (p.relative_to(results_path)).parts
+            ):
+                continue
+            parents.add(p.parent)
+
     # shallowest first, so a series claims its subtree
     # before its trials
-    candidates.sort(key=lambda p: (len(p.parts), str(p)))
+    candidates = sorted(parents, key=lambda p: (len(p.parts), str(p)))
 
     claimed_series: list[Path] = []
+    run_ids: set[str] = set()
     manifests: list[Manifest] = []
 
     for path in candidates:
@@ -75,6 +79,11 @@ def scan(
 
         try:
             manifest = load(path)
+            if manifest.run_id is not None:
+                if manifest.run_id in run_ids:
+                    msg = f"Duplicate run UUID {manifest.run_id} in {path}."
+                    raise ManifestLoadError(msg)
+                run_ids.add(manifest.run_id)
         except ManifestLoadError as exc:
             if errors == "raise":
                 raise

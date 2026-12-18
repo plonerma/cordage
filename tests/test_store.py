@@ -16,16 +16,16 @@ def test_manifest_roundtrip(tmp_path):
     out = tmp_path / "run"
     manifest = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={"a": 1},
         output_dir=out,
     )
     save_manifest(manifest)
 
-    raw = json.loads(manifest_path(out).read_text())
+    raw = json.loads(manifest_path(out, manifest.settings).read_text())
     assert raw["manifest_version"] == 2
 
-    loaded = load_manifest(manifest_path(out))
+    loaded = load_manifest(manifest_path(out, manifest.settings))
     assert loaded.function == "train"
     assert loaded.configuration == {"a": 1}
     assert loaded.output_dir == out
@@ -39,7 +39,7 @@ def test_unserializable_config_leaves_are_dropped(tmp_path, caplog):
     out = tmp_path / "run"
     manifest = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={  # ty: ignore[invalid-argument-type]
             "keep": 1,
             "none": None,
@@ -53,7 +53,7 @@ def test_unserializable_config_leaves_are_dropped(tmp_path, caplog):
     with caplog.at_level("WARNING", logger="cordage"):
         save_manifest(manifest)
 
-    raw = json.loads(manifest_path(out).read_text())
+    raw = json.loads(manifest_path(out, manifest.settings).read_text())
     assert raw["configuration"] == {"keep": 1, "none": None}
     assert "configuration.drop" in caplog.text
     assert "configuration.not_finite" in caplog.text
@@ -69,13 +69,13 @@ def test_member_manifests_are_not_copied(tmp_path):
     out = tmp_path / "run"
     member = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={},
         result=NoCopy(),
     )
     manifest = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={},
         output_dir=out,
         member_manifests=[member],
@@ -83,7 +83,7 @@ def test_member_manifests_are_not_copied(tmp_path):
 
     save_manifest(manifest)
 
-    raw = json.loads(manifest_path(out).read_text())
+    raw = json.loads(manifest_path(out, manifest.settings).read_text())
     assert "member_manifests" not in raw
 
 
@@ -91,7 +91,7 @@ def test_load_manifest_accepts_directory(tmp_path):
     out = tmp_path / "run"
     manifest = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={},
         output_dir=out,
     )
@@ -190,7 +190,7 @@ def _write_manifest(tmp_path, mutate):
     out = tmp_path / "run"
     manifest = Manifest(
         function="train",
-        settings=Settings(base_output_dir=tmp_path),
+        settings=Settings(base_output_dir=tmp_path, out="json"),
         configuration={},
         output_dir=out,
     )

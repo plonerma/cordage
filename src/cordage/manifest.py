@@ -8,7 +8,6 @@ machine-written and its loading is strict about versioning, annotations
 load tolerantly.
 """
 
-import json
 import logging
 from collections.abc import Mapping
 from copy import deepcopy
@@ -19,21 +18,15 @@ from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from cordage.annotations import AnnotationsMixin, load_annotations, save_annotations
+from cordage import formats
+from cordage.annotations import AnnotationsMixin, save_annotations
 from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
 from cordage.type_defs import Status
-from cordage.utils.atomic_io import atomic_write
 from cordage.utils.config_updates import apply_default_updates
-from cordage.utils.dict_io import read_dict_from_file
 from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.plain_value_conversion import from_dict, to_dict
 from cordage.utils.provenance import ProvenanceNode
-from cordage.utils.serialization import (
-    DROPPED,
-    from_dict,
-    sanitize_for_json,
-    to_dict,
-)
 from cordage.utils.type_resolution import config_output_dir_type
 
 if TYPE_CHECKING:
@@ -43,52 +36,21 @@ ConfigT = TypeVar("ConfigT", bound="DataclassInstance")
 
 MANIFEST_VERSION = 2
 
-NON_PERSISTED_FIELDS = frozenset({"annotations", "member_manifests"})
+NON_PERSISTED_FIELDS = frozenset({"annotations", "member_manifests", "run_id"})
 
 logger = logging.getLogger("cordage")
 
 
-def manifest_path(output_dir: PathLike) -> Path:
-    return Path(output_dir) / "cordage.json"
+def manifest_path(output_dir: PathLike, settings: "Settings | None" = None) -> Path:
+    return formats.manifest_path(output_dir, settings)
 
 
 def save_manifest(manifest: "Manifest") -> None:
-    if manifest.output_dir is None:
-        msg = "Cannot save a manifest whose output_dir is not set."
-        raise CordageError(msg)
-
-    path = manifest_path(manifest.output_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    data = manifest.to_dict()
-    for key, value in list(data.items()):
-        cleaned = sanitize_for_json(value, key)
-        if cleaned is DROPPED:
-            data.pop(key)
-        else:
-            data[key] = cleaned
-
-    with atomic_write(path) as fp:
-        json.dump(data, fp, indent=4)
+    formats.save_manifest(manifest)
 
 
-def load_manifest(path: str | PathLike) -> "Manifest":
-    path = Path(path)
-    if path.suffix != ".json":
-        path = path / "cordage.json"
-
-    manifest = Manifest.from_dict(read_dict_from_file(path))
-
-    if manifest.output_dir != path.parent:
-        logger.info(
-            "Output dir is not correct anymore. Changing it to the actual directory "
-            f"({manifest.output_dir} -> {path.parent})"
-        )
-        manifest.output_dir = path.parent
-
-    manifest.annotations = load_annotations(path.parent / "annotations.json")
-
-    return manifest
+def load_manifest(path: str | PathLike, *, settings: "Settings | None" = None) -> "Manifest":
+    return formats.load_manifest(path, record_cls=Manifest, settings=settings)
 
 
 @dataclass
@@ -102,6 +64,7 @@ class Manifest(AnnotationsMixin):
     manifest_version: int = MANIFEST_VERSION
 
     output_dir: Path | None = None
+    run_id: str | None = None
     status: Status = Status.UNKNOWN
 
     start_time: datetime | None = None
@@ -151,6 +114,7 @@ class Manifest(AnnotationsMixin):
         return dataclass_replace(
             self,
             output_dir=None,
+            run_id=None,
             configuration={} if configuration is None else configuration,
             additional_info={} if additional_info is None else additional_info,
             annotations={},
@@ -215,9 +179,9 @@ class Manifest(AnnotationsMixin):
 
         members = []
         for child in sorted(self.output_dir.iterdir()):
-            if not child.is_dir() or not (child / "cordage.json").exists():
+            if not child.is_dir() or not formats.manifest_path(child, self.settings).exists():
                 continue
-            member = load_manifest(child)
+            member = load_manifest(child, settings=self.settings)
             member.load_annotations()
             members.append(member)
         self.member_manifests = members
