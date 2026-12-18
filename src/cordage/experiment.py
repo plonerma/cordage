@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from itertools import count
 from math import floor, log10
-from os import PathLike, getpid
+from os import getpid
 from pathlib import Path
 from traceback import format_exception
 from types import TracebackType
@@ -13,12 +13,14 @@ from typing import (
     Any,
     Generic,
     Literal,
+    TypeVar,
     overload,
 )
 
 from cordage.config_resolution.defaults import resolve_defaults_with_provenance
-from cordage.exceptions import CordageError, ManifestLoadError
-from cordage.manifest import Manifest, load_manifest
+from cordage.exceptions import CordageError
+from cordage.logging_setup import setup_logging, teardown_logging
+from cordage.manifest import Manifest
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -36,39 +38,43 @@ from cordage.utils.flattening import flattened_items
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
 
-try:
-    import colorlog
-except ImportError:
-    colorlog = None
-
-
-def _make_stream_handler() -> logging.Handler:
-    format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
-
-    if colorlog is not None:
-        handler: logging.Handler = colorlog.StreamHandler()
-        handler.setFormatter(
-            colorlog.ColoredFormatter(f"%(log_color)s%(levelname)-8s%(reset)s {format_str}")
-        )
-    else:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter(f"%(levelname)-8s {format_str}"))
-
-    return handler
-
-
-def _make_file_handler(path: Path) -> logging.Handler:
-    formatter = logging.Formatter(
-        "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
-    )
-    handler = logging.FileHandler(path)
-    handler.setFormatter(formatter)
-    return handler
+ExperimentT = TypeVar("ExperimentT", bound="Experiment[Any]")
 
 
 class Experiment(Generic[ConfigClass]):
     # Non-singular trials leave warnings to their series.
     warn_overlaps: bool = True
+
+    @staticmethod
+    def _record_from_args(
+        manifest: Manifest | None, fields: dict[str, Any], message: str
+    ) -> Manifest:
+        """Resolve manifest-or-fields construction in one place."""
+        if manifest is not None:
+            if fields:
+                raise TypeError(message)
+            return manifest
+        return Manifest(**fields)
+
+    @classmethod
+    def from_manifest(
+        cls: type[ExperimentT],
+        manifest: Manifest,
+        *,
+        config_cls: type[ConfigClass] | None = None,
+    ) -> ExperimentT:
+        """Wrap an existing record with this lifecycle class."""
+        return cls(manifest, config_cls=config_cls)
+
+    @classmethod
+    def from_fields(
+        cls: type[ExperimentT],
+        *,
+        config_cls: type[ConfigClass] | None = None,
+        **fields: Any,
+    ) -> ExperimentT:
+        """Build a new lifecycle object from manifest fields."""
+        return cls(config_cls=config_cls, **fields)
 
     def __init__(
         self,
@@ -77,14 +83,8 @@ class Experiment(Generic[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **manifest_fields,
     ) -> None:
-        if manifest is not None:
-            if manifest_fields:
-                msg = "Pass either a Manifest or keyword arguments, not both."
-                raise TypeError(msg)
-            self.manifest = manifest
-        else:
-            self.manifest = Manifest(**manifest_fields)
-
+        message = "Pass either a Manifest or keyword arguments, not both."
+        self.manifest = self._record_from_args(manifest, manifest_fields, message)
         self.config_cls: type[ConfigClass] | None = config_cls
         self.log_handlers: list[tuple[logging.Logger, logging.Handler]] = []
 
@@ -243,65 +243,15 @@ class Experiment(Generic[ConfigClass]):
         raise RuntimeError(msg)  # pragma: no cover
 
     def _setup_logging(self) -> None:
-        """Attach stream/file handlers for this run.
-
-        Cordage's own messages go to the ``cordage`` logger (which does
-        not propagate to the root logger). The user's logs go to the
-        root logger; if ``capture_user_logs`` is enabled (the default),
-        matching handlers are attached to the root logger as well, so
-        user logs land in the console (top-level runs only, and only if
-        the root logger has no handlers of its own) and in the
-        experiment's log file. A single file handler is shared by both
-        loggers: each record only reaches one of them.
-
-        All handlers are tracked on the experiment and removed again in
-        ``_teardown_logging``.
-        """
-        cordage_logger = logging.getLogger("cordage")
-        cordage_logger.propagate = False
-        if cordage_logger.level == logging.NOTSET:
-            cordage_logger.setLevel(logging.INFO)
-
-        if not self.settings.logging_use:
-            return
-
-        # in this case, a StreamHandler was set up by the series
-        is_toplevel = self.parent_dir is None
-
-        handlers: list[tuple[logging.Logger, logging.Handler]] = []
-
-        def attach(logger: logging.Logger, handler: logging.Handler) -> None:
-            logger.addHandler(handler)
-            handlers.append((logger, handler))
-
-        # cordage's own logger: stream (top-level runs only) + file
-        if self.settings.logging_to_stream and is_toplevel:
-            attach(cordage_logger, _make_stream_handler())
-
-        file_handler: logging.Handler | None = None
-        if self.settings.logging_to_file:
-            file_handler = _make_file_handler(self.log_path)
-            attach(cordage_logger, file_handler)
-
-        # the user's (root) logger: file always, stream only if root is
-        # unconfigured
-        if self.settings.capture_user_logs:
-            root = logging.getLogger()
-            root_had_handlers = bool(root.handlers)
-
-            if file_handler is not None:
-                attach(root, file_handler)
-
-            if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
-                attach(root, _make_stream_handler())
-
-        self.log_handlers = self.log_handlers + handlers
+        """Attach this run's handlers; see `cordage.logging_setup`."""
+        self.log_handlers = self.log_handlers + setup_logging(
+            self.settings,
+            log_path=self.log_path,
+            is_toplevel=self.parent_dir is None,
+        )
 
     def _teardown_logging(self) -> None:
-        for log, handler in self.log_handlers:
-            log.removeHandler(handler)
-        for handler in {handler for _, handler in self.log_handlers}:
-            handler.close()
+        teardown_logging(self.log_handlers)
         self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":
@@ -338,14 +288,11 @@ class Trial(Experiment[ConfigClass]):
         config_cls: type[ConfigClass] | None = None,
         **kw,
     ) -> None:
-        if manifest is not None:
-            if len(kw) == 0 and config is None:
-                super().__init__(manifest, config_cls=config_cls)
-            else:
-                msg = "If manifest are provided, config and additional keywords can not be set."
-                raise TypeError(msg)
-        else:
-            super().__init__(configuration=config, config_cls=config_cls, **kw)
+        message = "If manifest are provided, config and additional keywords can not be set."
+        if config is not None or (manifest is None and "configuration" not in kw):
+            kw["configuration"] = config
+        record = self._record_from_args(manifest, kw, message)
+        super().__init__(record, config_cls=config_cls)
 
     def start(self) -> None:
         super().start()
@@ -375,26 +322,20 @@ class Series(Experiment[ConfigClass]):
         **kw,
     ) -> None:
         self.trials = []
-        if manifest is not None:
-            if len(kw) != 0 or base_config is not None or series_spec is not None:
-                msg = (
-                    "If a Manifest is provided, `base_config`, `series_spec` "
-                    "and additional keywords cannot be set."
-                )
-                raise TypeError(msg)
-            super().__init__(manifest, config_cls=config_cls)
-        else:
-            series_spec = normalize_series_spec(series_spec)
-
-            super().__init__(
-                configuration={
-                    "base_config": base_config,
-                    "series_spec": series_spec,
-                    "trial_indices": trial_indices,
-                },
-                config_cls=config_cls,
-                **kw,
-            )
+        message = (
+            "If a Manifest is provided, `base_config`, `series_spec` "
+            "and additional keywords cannot be set."
+        )
+        if manifest is None:
+            kw["configuration"] = {
+                "base_config": base_config,
+                "series_spec": normalize_series_spec(series_spec),
+                "trial_indices": trial_indices,
+            }
+        elif base_config is not None or series_spec is not None or kw:
+            raise TypeError(message)
+        record = self._record_from_args(manifest, kw, message)
+        super().__init__(record, config_cls=config_cls)
 
         validate_series_spec(self.series_spec)
         self.make_all_trials()
@@ -479,27 +420,7 @@ class Series(Experiment[ConfigClass]):
         return len(self.trials)
 
     def make_trial(self, **kw) -> "Trial[ConfigClass]":
-        additional_info = kw.pop("additional_info", None)
-
-        fields_to_update: dict[str, Any] = {
-            "output_dir": None,
-            "configuration": {},
-            "additional_info": {},
-            "annotations": {},
-            "status": Status.UNKNOWN,
-            "parent_dir": None,
-            "provenance": self.manifest.provenance.copy(),
-            **kw,
-        }
-
-        trial_manifest = self.manifest.replace(**fields_to_update)
-
-        if additional_info is not None:
-            if not isinstance(additional_info, dict):
-                msg = f"additional_info must be a dict, got {type(additional_info).__name__}"
-                raise TypeError(msg)
-            trial_manifest.additional_info.update(additional_info)
-
+        trial_manifest = self.manifest.replace_for_trial(**kw)
         trial = Trial(trial_manifest, config_cls=self.config_cls)
         trial.warn_overlaps = self.series_spec is None
         return trial
@@ -561,86 +482,3 @@ class Series(Experiment[ConfigClass]):
         else:
             assert len(self.trials) == 1
             yield self.trials[0]
-
-
-def load(
-    path: str | PathLike,
-    *,
-    load_series_trials: bool = True,
-) -> Manifest:
-    """Load the manifest at `path`.
-
-    `path` may be an experiment directory or a manifest file inside it.
-    For a series, members are loaded when `load_series_trials` is set;
-    access them with `Manifest.members()`.
-
-    Raises `cordage.exceptions.ManifestLoadError` if the manifest is
-    missing, unreadable, malformed, or inconsistent; the original error
-    is available as `__cause__`.
-    """
-    try:
-        manifest = load_manifest(path)
-        manifest.load_annotations()
-        if load_series_trials and manifest.is_series:
-            manifest.members()
-    except (CordageError, ValueError, RuntimeError, OSError) as exc:
-        msg = f"Couldn't load '{path}': {exc}"
-        raise ManifestLoadError(msg) from exc
-
-    return manifest
-
-
-def scan(
-    results_path: str | PathLike,
-    *,
-    skip_hidden: bool = True,
-    errors: Literal["raise", "warn", "skip"] = "warn",
-) -> list[Manifest]:
-    """Load all manifests below `results_path`.
-
-    Series claim their subtree, so their members are not returned
-    separately. Broken manifests are handled according to `errors`:
-    `"raise"` aborts on the first failure, `"warn"` logs a warning and
-    skips the manifest (the default), `"skip"` silently skips it.
-    """
-    if errors not in ("raise", "warn", "skip"):
-        msg = f"`errors` must be one of 'raise', 'warn', 'skip', got {errors!r}."
-        raise ValueError(msg)
-
-    results_path = Path(results_path)
-
-    candidates = [
-        p.parent
-        for p in results_path.rglob("*/cordage.json")
-        if not (
-            skip_hidden
-            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-        )
-    ]
-    # shallowest first, so a series claims its subtree
-    # before its trials
-    candidates.sort(key=lambda p: (len(p.parts), str(p)))
-
-    claimed_series: list[Path] = []
-    manifests: list[Manifest] = []
-
-    for path in candidates:
-        if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
-            # an ancestor series already claimed this subtree
-            continue
-
-        try:
-            manifest = load(path)
-        except ManifestLoadError as exc:
-            if errors == "raise":
-                raise
-            if errors == "warn":
-                logger.warning("%s", str(exc))
-            continue
-
-        if manifest.is_series:
-            claimed_series.append(path)
-
-        manifests.append(manifest)
-
-    return sorted(manifests, key=lambda manifest: manifest.output_dir or Path())

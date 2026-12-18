@@ -3,7 +3,8 @@
 Parses arguments into a config dataclass (``RunContext``), builds the
 keyword arguments for the wrapped function, and calls it (once per
 trial, for a series). The run lifecycle itself (output directory,
-logging, start/end) lives on the record in ``cordage.experiment``.
+start/end) lives on the record in ``cordage.experiment``; logging
+handler setup lives in ``cordage.logging_setup``.
 """
 
 import dataclasses
@@ -268,7 +269,7 @@ class RunContext:
         if not self.settings.config_only:
             series_kw["output_dir"] = inputs.output_dir
 
-        series: Series = Series(
+        series: Series = Series.from_fields(
             series_spec=inputs.series_spec,
             trial_indices=inputs.trial_indices,
             base_config=inputs.base_config,

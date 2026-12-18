@@ -8,7 +8,7 @@ and tooling, see the [contributing guide](https://github.com/plonerma/cordage/bl
 Dependencies point downwards only:
 
 ```
-__init__ / cli / runner  →  experiment  →  manifest / annotations / settings / series_spec  →  type_defs / exceptions / utils
+__init__ / cli / runner  →  experiment / store / logging_setup  →  manifest / annotations / settings / series_spec  →  type_defs / exceptions / utils
 ```
 
 - `cordage.utils` is a leaf package: it imports nothing from cordage except
@@ -17,8 +17,9 @@ __init__ / cli / runner  →  experiment  →  manifest / annotations / settings
   import none of `runner`, `cli`, or `experiment`.
 - `series_spec.py` performs no I/O.
 - `experiment.py` owns the run lifecycle (`start`/`end`, output-directory
-  creation, logging setup) and the executable record flavors (`Trial`,
-  `Series`).
+  creation) and the executable record flavors (`Trial`, `Series`).
+- `store.py` owns the read API (`load`/`scan`); `logging_setup.py` owns
+  run-scoped handler attachment. Neither imports `experiment`.
 - `runner.py` owns argument parsing and the call loop (`RunContext`,
   `run_experiment`). It imports `experiment` (never the other way round).
 - `cordage.json` / `annotations.json` are written by `manifest.py` /
@@ -31,6 +32,7 @@ __init__ / cli / runner  →  experiment  →  manifest / annotations / settings
 
 - Log through `logging.getLogger("cordage")` only (`utils/log.py`); the
   `cordage` logger does not propagate.
+- Handler setup and teardown live in `logging_setup.py`.
 - The root logger is left untouched. User loggers are captured via
   run-scoped root-logger handlers for the duration of a run and restored
   afterwards (`Settings.capture_user_logs`, default on).
