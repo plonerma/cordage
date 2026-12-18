@@ -3,7 +3,8 @@
 Parses arguments into a config dataclass (``RunContext``), builds the
 keyword arguments for the wrapped function, and calls it (once per
 trial, for a series). The run lifecycle itself (output directory,
-logging, start/end) lives on the record in ``cordage.experiment``.
+start/end) lives on the record in ``cordage.experiment``; logging
+handler setup lives in ``cordage.logging_setup``.
 """
 
 import dataclasses

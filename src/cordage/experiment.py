@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from itertools import count
 from math import floor, log10
-from os import PathLike, getpid
+from os import getpid
 from pathlib import Path
 from traceback import format_exception
 from types import TracebackType
@@ -17,8 +17,9 @@ from typing import (
 )
 
 from cordage.config_resolution.defaults import resolve_defaults_with_provenance
-from cordage.exceptions import CordageError, ManifestLoadError
-from cordage.manifest import Manifest, load_manifest
+from cordage.exceptions import CordageError
+from cordage.logging_setup import setup_logging, teardown_logging
+from cordage.manifest import Manifest
 from cordage.series_spec import (
     SeriesSpec,
     changing_fields,
@@ -35,35 +36,6 @@ from cordage.utils.config_updates import apply_updates
 from cordage.utils.flattening import flattened_items
 from cordage.utils.log import logger
 from cordage.utils.provenance import Origin
-
-try:
-    import colorlog
-except ImportError:
-    colorlog = None
-
-
-def _make_stream_handler() -> logging.Handler:
-    format_str = "%(name)s:%(filename)s:%(lineno)d - %(message)s"
-
-    if colorlog is not None:
-        handler: logging.Handler = colorlog.StreamHandler()
-        handler.setFormatter(
-            colorlog.ColoredFormatter(f"%(log_color)s%(levelname)-8s%(reset)s {format_str}")
-        )
-    else:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter(f"%(levelname)-8s {format_str}"))
-
-    return handler
-
-
-def _make_file_handler(path: Path) -> logging.Handler:
-    formatter = logging.Formatter(
-        "%(asctime)s %(levelname)-8s %(name)s:%(filename)s:%(lineno)d - %(message)s"
-    )
-    handler = logging.FileHandler(path)
-    handler.setFormatter(formatter)
-    return handler
 
 
 class Experiment(Generic[ConfigClass]):
@@ -243,65 +215,15 @@ class Experiment(Generic[ConfigClass]):
         raise RuntimeError(msg)  # pragma: no cover
 
     def _setup_logging(self) -> None:
-        """Attach stream/file handlers for this run.
-
-        Cordage's own messages go to the ``cordage`` logger (which does
-        not propagate to the root logger). The user's logs go to the
-        root logger; if ``capture_user_logs`` is enabled (the default),
-        matching handlers are attached to the root logger as well, so
-        user logs land in the console (top-level runs only, and only if
-        the root logger has no handlers of its own) and in the
-        experiment's log file. A single file handler is shared by both
-        loggers: each record only reaches one of them.
-
-        All handlers are tracked on the experiment and removed again in
-        ``_teardown_logging``.
-        """
-        cordage_logger = logging.getLogger("cordage")
-        cordage_logger.propagate = False
-        if cordage_logger.level == logging.NOTSET:
-            cordage_logger.setLevel(logging.INFO)
-
-        if not self.settings.logging_use:
-            return
-
-        # in this case, a StreamHandler was set up by the series
-        is_toplevel = self.parent_dir is None
-
-        handlers: list[tuple[logging.Logger, logging.Handler]] = []
-
-        def attach(logger: logging.Logger, handler: logging.Handler) -> None:
-            logger.addHandler(handler)
-            handlers.append((logger, handler))
-
-        # cordage's own logger: stream (top-level runs only) + file
-        if self.settings.logging_to_stream and is_toplevel:
-            attach(cordage_logger, _make_stream_handler())
-
-        file_handler: logging.Handler | None = None
-        if self.settings.logging_to_file:
-            file_handler = _make_file_handler(self.log_path)
-            attach(cordage_logger, file_handler)
-
-        # the user's (root) logger: file always, stream only if root is
-        # unconfigured
-        if self.settings.capture_user_logs:
-            root = logging.getLogger()
-            root_had_handlers = bool(root.handlers)
-
-            if file_handler is not None:
-                attach(root, file_handler)
-
-            if not root_had_handlers and self.settings.logging_to_stream and is_toplevel:
-                attach(root, _make_stream_handler())
-
-        self.log_handlers = self.log_handlers + handlers
+        """Attach this run's handlers; see `cordage.logging_setup`."""
+        self.log_handlers = self.log_handlers + setup_logging(
+            self.settings,
+            log_path=self.log_path,
+            is_toplevel=self.parent_dir is None,
+        )
 
     def _teardown_logging(self) -> None:
-        for log, handler in self.log_handlers:
-            log.removeHandler(handler)
-        for handler in {handler for _, handler in self.log_handlers}:
-            handler.close()
+        teardown_logging(self.log_handlers)
         self.log_handlers.clear()
 
     def __enter__(self) -> "Experiment":
@@ -561,86 +483,3 @@ class Series(Experiment[ConfigClass]):
         else:
             assert len(self.trials) == 1
             yield self.trials[0]
-
-
-def load(
-    path: str | PathLike,
-    *,
-    load_series_trials: bool = True,
-) -> Manifest:
-    """Load the manifest at `path`.
-
-    `path` may be an experiment directory or a manifest file inside it.
-    For a series, members are loaded when `load_series_trials` is set;
-    access them with `Manifest.members()`.
-
-    Raises `cordage.exceptions.ManifestLoadError` if the manifest is
-    missing, unreadable, malformed, or inconsistent; the original error
-    is available as `__cause__`.
-    """
-    try:
-        manifest = load_manifest(path)
-        manifest.load_annotations()
-        if load_series_trials and manifest.is_series:
-            manifest.members()
-    except (CordageError, ValueError, RuntimeError, OSError) as exc:
-        msg = f"Couldn't load '{path}': {exc}"
-        raise ManifestLoadError(msg) from exc
-
-    return manifest
-
-
-def scan(
-    results_path: str | PathLike,
-    *,
-    skip_hidden: bool = True,
-    errors: Literal["raise", "warn", "skip"] = "warn",
-) -> list[Manifest]:
-    """Load all manifests below `results_path`.
-
-    Series claim their subtree, so their members are not returned
-    separately. Broken manifests are handled according to `errors`:
-    `"raise"` aborts on the first failure, `"warn"` logs a warning and
-    skips the manifest (the default), `"skip"` silently skips it.
-    """
-    if errors not in ("raise", "warn", "skip"):
-        msg = f"`errors` must be one of 'raise', 'warn', 'skip', got {errors!r}."
-        raise ValueError(msg)
-
-    results_path = Path(results_path)
-
-    candidates = [
-        p.parent
-        for p in results_path.rglob("*/cordage.json")
-        if not (
-            skip_hidden
-            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-        )
-    ]
-    # shallowest first, so a series claims its subtree
-    # before its trials
-    candidates.sort(key=lambda p: (len(p.parts), str(p)))
-
-    claimed_series: list[Path] = []
-    manifests: list[Manifest] = []
-
-    for path in candidates:
-        if any(path == series_dir or series_dir in path.parents for series_dir in claimed_series):
-            # an ancestor series already claimed this subtree
-            continue
-
-        try:
-            manifest = load(path)
-        except ManifestLoadError as exc:
-            if errors == "raise":
-                raise
-            if errors == "warn":
-                logger.warning("%s", str(exc))
-            continue
-
-        if manifest.is_series:
-            claimed_series.append(path)
-
-        manifests.append(manifest)
-
-    return sorted(manifests, key=lambda manifest: manifest.output_dir or Path())

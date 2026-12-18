@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 
 from cordage import exceptions
 from cordage.__about__ import __version__
-from cordage.experiment import Experiment, Series, Trial, load, scan
+from cordage.experiment import Experiment, Series, Trial
 from cordage.manifest import Manifest
 from cordage.runner import RunContext
 from cordage.settings import Settings, resolve_settings
+from cordage.store import load, scan
 from cordage.type_defs import Status
 
 if TYPE_CHECKING:
