@@ -13,6 +13,7 @@ from cordage.settings import Settings
 
 
 def test_registry_formats(settings):
+    assert Settings().out == "rdf"
     assert settings.out == "json"
     assert settings.manifest_name is None
     assert formats.available_formats() == ("json", "rdf")
@@ -27,8 +28,10 @@ def test_manifest_path_uses_settings(tmp_path):
     )
 
     rdf = Settings(out="rdf", base_output_dir=tmp_path)
+    legacy = Settings(out="json", base_output_dir=tmp_path)
 
-    assert manifest_path(tmp_path) == tmp_path / "cordage.json"
+    assert manifest_path(tmp_path) == tmp_path / "manifest.json"
+    assert manifest_path(tmp_path, legacy) == tmp_path / "cordage.json"
     assert manifest_path(tmp_path, custom) == tmp_path / "run.json"
     assert manifest_path(tmp_path, rdf) == tmp_path / "manifest.json"
 

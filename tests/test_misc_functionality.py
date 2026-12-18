@@ -25,7 +25,7 @@ def test_timing(settings):
 
     expected_path = trial.output_dir / "cordage.json"
 
-    assert manifest_path(trial.output_dir) == expected_path
+    assert manifest_path(trial.output_dir, settings) == expected_path
     assert expected_path.exists()
 
     manifest = cordage.load(expected_path)

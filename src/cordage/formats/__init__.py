@@ -17,11 +17,13 @@ if TYPE_CHECKING:
     from cordage.settings import Settings
 
 
-DEFAULT_OUT = "json"
+JSON_FORMAT = "json"
+RDF_FORMAT = "rdf"
+DEFAULT_OUT = RDF_FORMAT
 DEFAULT_PREFIX = "cordage-"
 DEFAULT_MANIFEST_NAME = json_format.DEFAULT_MANIFEST_NAME
 
-_FORMATS = {DEFAULT_OUT: json_format, "rdf": rdf_format}
+_FORMATS = {JSON_FORMAT: json_format, RDF_FORMAT: rdf_format}
 
 
 def available_formats() -> tuple[str, ...]:
@@ -69,7 +71,8 @@ def load_manifest(
         ]
     else:
         matches = [fmt for fmt in _FORMATS.values() if candidate.name == fmt.filename(settings)]
-    fmt = matches[0] if matches else _get_format(_out_name(settings))
+    fallback = JSON_FORMAT if settings is None else settings.out
+    fmt = matches[0] if matches else _get_format(fallback)
     return fmt.load_manifest(path, record_cls=record_cls, settings=settings)
 
 

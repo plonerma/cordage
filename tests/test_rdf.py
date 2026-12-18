@@ -1,8 +1,10 @@
 """Tests for the RDF (JSON-LD) output format."""
 
 import json
+import shutil
 from dataclasses import dataclass, field, replace
 
+import pytest
 from config_classes import SimpleConfig
 from rdflib import Dataset, Graph, Literal, Namespace, URIRef
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
@@ -10,6 +12,7 @@ from rdflib.namespace import PROV, RDF
 
 import cordage
 from cordage.__about__ import __version__
+from cordage.exceptions import ManifestLoadError
 from cordage.formats.rdf import CORDAGE, STATUS_IRIS
 from cordage.settings import Settings
 
@@ -248,3 +251,47 @@ def test_rdf_writer_lists_dropped_result_fields(tmp_path):
     nodes = list(graph.objects(result, CORDAGE.unrecordedResultField))
     assert [str(next(graph.objects(node, SC.name))) for node in nodes] == ["drop"]
     assert str(next(graph.objects(nodes[0], CORDAGE.valueType))).endswith("Opaque")
+
+
+def test_rdf_manifest_loads_back(tmp_path):
+    def func(config: SimpleConfig):  # noqa: ARG001
+        return {"loss": 0.2}
+
+    exp = cordage.run(
+        func,
+        args=["--a", "7"],
+        settings=Settings(out="rdf", base_output_dir=tmp_path),
+    )
+    loaded = cordage.load(exp.output_dir)
+
+    assert loaded.run_id == exp.manifest.run_id
+    assert loaded.status == exp.manifest.status
+    assert loaded.configuration["a"] == 7
+    assert loaded.result == {"loss": 0.2}
+    node = loaded.provenance.node_at(("a",))
+    assert node is not None and node.last_origin is not None
+    assert node.last_origin.kind == "cli"
+
+
+def test_rdf_spilled_result_loads_back(tmp_path):
+    settings = Settings(out="rdf", base_output_dir=tmp_path, result_spill_max_bytes=1)
+    exp = _run_with_result(tmp_path, {"loss": 0.2}, settings=settings)
+
+    assert cordage.load(exp.output_dir).result == {"loss": 0.2}
+
+
+def test_rdf_context_is_offline(tmp_path):
+    exp = _run_rdf(tmp_path)
+    data = json.loads((exp.output_dir / "manifest.json").read_text())
+
+    assert all(isinstance(value, str) and "://" in value for value in data["@context"].values())
+
+
+def test_scan_rejects_duplicate_run_uuids(tmp_path):
+    exp = _run_rdf(tmp_path)
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shutil.copy(exp.output_dir / "manifest.json", copy / "manifest.json")
+
+    with pytest.raises(ManifestLoadError, match="Duplicate run UUID"):
+        cordage.scan(tmp_path, errors="raise")

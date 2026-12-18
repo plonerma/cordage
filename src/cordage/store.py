@@ -5,6 +5,7 @@ from typing import Literal
 from cordage import formats
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest
+from cordage.settings import Settings
 from cordage.utils.log import logger
 
 
@@ -24,7 +25,7 @@ def load(
     is available as `__cause__`.
     """
     try:
-        manifest = load_manifest(path)
+        manifest = load_manifest(path, settings=Settings())
         manifest.load_annotations()
         if load_series_trials and manifest.is_series:
             manifest.members()
@@ -68,6 +69,7 @@ def scan(
     candidates = sorted(parents, key=lambda p: (len(p.parts), str(p)))
 
     claimed_series: list[Path] = []
+    run_ids: set[str] = set()
     manifests: list[Manifest] = []
 
     for path in candidates:
@@ -77,6 +79,11 @@ def scan(
 
         try:
             manifest = load(path)
+            if manifest.run_id is not None:
+                if manifest.run_id in run_ids:
+                    msg = f"Duplicate run UUID {manifest.run_id} in {path}."
+                    raise ManifestLoadError(msg)
+                run_ids.add(manifest.run_id)
         except ManifestLoadError as exc:
             if errors == "raise":
                 raise

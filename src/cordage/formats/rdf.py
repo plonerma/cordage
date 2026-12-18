@@ -9,23 +9,27 @@ import platform
 from datetime import datetime
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import NAMESPACE_URL, uuid5
 
-from rdflib import Graph, Literal, Namespace, URIRef
+from rdflib import Dataset, Graph, Literal, Namespace, URIRef
+from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib.namespace import PROV, RDF, XSD
 
 from cordage.__about__ import __version__
-from cordage.exceptions import CordageError
+from cordage.annotations import load_annotations
+from cordage.exceptions import CordageError, DecodingError
 from cordage.formats import payload
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
+from cordage.utils.config_updates import apply_updates
+from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.provenance import Origin, ProvenanceNode
 
 if TYPE_CHECKING:
     from cordage.formats.payload import PreparedManifest
     from cordage.manifest import Manifest
     from cordage.settings import Settings
-    from cordage.utils.provenance import Origin
 
 
 CORDAGE_NAMESPACE = "https://plonerma.github.io/cordage/ns#"
@@ -54,6 +58,8 @@ STATIC_ORIGINS = {
     "series": CORDAGE.ConfigSeriesOrigin,
     "generated": CORDAGE.ConfigGeneratedOrigin,
 }
+STATIC_ORIGIN_KINDS = {iri: kind for kind, iri in STATIC_ORIGINS.items()}
+STATUS_VALUES = {iri: status for status, iri in STATUS_IRIS.items()}
 
 
 def filename(settings: "Settings | None" = None) -> str:
@@ -251,12 +257,120 @@ def save_manifest(manifest: "Manifest") -> None:
             fp.write("\n")
 
 
+def _parse_literal(value: Any) -> Any:
+    if not isinstance(value, Literal):
+        return str(value)
+    datatype = value.datatype
+    if datatype == RDF.JSON:
+        return json.loads(str(value))
+    if datatype == XSD.integer:
+        return int(value)
+    if datatype in (XSD.double, XSD.float, XSD.decimal):
+        return float(value)
+    if datatype == XSD.boolean:
+        return str(value).lower() in {"true", "1"}
+    if datatype == XSD.dateTime:
+        return datetime.fromisoformat(str(value))
+    return str(value)
+
+
+def _origin_from_graph(graph: Graph, field: URIRef, field_name: str) -> Origin:
+    for node in graph.objects(field, CORDAGE.configValueOrigin):
+        kind = STATIC_ORIGIN_KINDS.get(node)
+        if kind is not None:
+            if kind == "default":
+                return Origin(kind="default", details={"class": "unknown", "field": field_name})
+            return Origin(kind=cast(Any, kind))
+        if (node, RDF.type, CORDAGE.ConfigFileOrigin) in graph:
+            source = next(graph.objects(node, CORDAGE.configFilePath), None)
+            sha256 = next(graph.objects(node, SC.sha256), None)
+            if source is not None:
+                return Origin.file(str(source), sha256=None if sha256 is None else str(sha256))
+    return Origin("generated")
+
+
 def load_manifest(
     path: str | PathLike,
     *,
     record_cls: Any,
     settings: "Settings | None" = None,
 ) -> "Manifest":
-    del path, record_cls, settings
-    msg = "Reading RDF manifests is not implemented yet."
-    raise CordageError(msg)
+    if settings is None:
+        msg = "RDF manifests need effective settings to load."
+        raise CordageError(msg)
+
+    candidate = Path(path)
+    if candidate.suffix != ".json":
+        candidate = candidate / filename(settings)
+    if not candidate.is_file():
+        msg = f"Manifest not found: {candidate}"
+        raise CordageError(msg)
+
+    dataset = Dataset()
+    dataset.parse(candidate, format="json-ld", publicID=candidate.resolve().as_uri())
+    named = [graph for graph in dataset.graphs() if graph.identifier != DATASET_DEFAULT_GRAPH_ID]
+    if named:
+        msg = "RDF manifests must use a flat graph."
+        raise CordageError(msg)
+    graph = dataset.graph(DATASET_DEFAULT_GRAPH_ID)
+
+    runs = set(graph.subjects(RDF.type, CORDAGE.Run))
+    if len(runs) != 1:
+        msg = f"Expected one run entity, found {len(runs)}."
+        raise CordageError(msg)
+    run = runs.pop()
+
+    marker = next(graph.subjects(RDF.type, CORDAGE.Manifest), None)
+    version = (
+        None if marker is None else next(graph.objects(marker, CORDAGE.manifestVersion), None)
+    )
+    if version is None or int(str(version)) != 1:
+        msg = "Unsupported or missing cordage:manifestVersion in RDF manifest."
+        raise DecodingError(msg)
+
+    configuration: dict[str, Any] = {}
+    provenance = ProvenanceNode.mapping()
+    for config in graph.subjects(RDF.type, CORDAGE.Configuration):
+        for field in graph.objects(config, SC.additionalProperty):
+            name = next(graph.objects(field, SC.name), None)
+            value_node = next(graph.objects(field, SC.value), None)
+            if name is None or value_node is None:
+                continue
+            tokens = ConfigFieldPath.parse(str(name))
+            value = _parse_literal(value_node)
+            apply_updates(configuration, [(tokens, value)])
+            origin = _origin_from_graph(graph, cast(URIRef, field), str(name))
+            if origin.kind == "default":
+                provenance.record_default(tokens, value, origin=origin)
+            else:
+                provenance.record_source(tokens, value, origin)
+
+    result = None
+    for result_node in graph.subjects(RDF.type, CORDAGE.Result):
+        result_path = next(graph.objects(result_node, CORDAGE.resultPath), None)
+        if result_path is not None:
+            result = payload.read_spill(candidate.parent / str(result_path))
+            break
+        value_node = next(graph.objects(result_node, RDF.value), None)
+        if value_node is not None:
+            result = _parse_literal(value_node)
+            break
+
+    status_iri = next(graph.objects(run, CORDAGE.status), None)
+    started = next(graph.objects(run, PROV.startedAtTime), None)
+    ended = next(graph.objects(run, PROV.endedAtTime), None)
+
+    return record_cls(
+        function="",
+        settings=settings,
+        configuration=configuration,
+        manifest_version=1,
+        output_dir=candidate.parent,
+        run_id=str(run),
+        status=STATUS_VALUES.get(status_iri, Status.UNKNOWN),
+        start_time=None if started is None else _parse_literal(started),
+        end_time=None if ended is None else _parse_literal(ended),
+        result=result,
+        provenance=provenance,
+        annotations=load_annotations(candidate.parent / "annotations.json"),
+    )
