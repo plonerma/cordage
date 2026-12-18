@@ -199,8 +199,8 @@ def test_rdf_writer_records_inline_result(tmp_path):
     assert list(graph.objects(result, CORDAGE.resultPath)) == []
 
 
-def test_rdf_writer_spills_large_result(tmp_path):
-    settings = Settings(out="rdf", base_output_dir=tmp_path, result_spill_max_bytes=1)
+def test_rdf_writer_writes_result_file(tmp_path):
+    settings = Settings(out="rdf", base_output_dir=tmp_path, result_max_inline_bytes=1)
     exp = _run_with_result(tmp_path, {"loss": 0.2}, settings=settings)
     graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
     assert exp.manifest.run_id is not None
@@ -211,8 +211,8 @@ def test_rdf_writer_spills_large_result(tmp_path):
     assert json.loads((exp.output_dir / "cordage-result.json").read_text()) == {"loss": 0.2}
 
 
-def test_legacy_writer_spills_large_result(settings):
-    settings = replace(settings, result_spill_max_bytes=1)
+def test_legacy_writer_writes_result_file(settings):
+    settings = replace(settings, result_max_inline_bytes=1)
 
     def func(config: SimpleConfig):  # noqa: ARG001
         return {"loss": 0.2}
@@ -273,8 +273,8 @@ def test_rdf_manifest_loads_back(tmp_path):
     assert node.last_origin.kind == "cli"
 
 
-def test_rdf_spilled_result_loads_back(tmp_path):
-    settings = Settings(out="rdf", base_output_dir=tmp_path, result_spill_max_bytes=1)
+def test_rdf_result_file_loads_back(tmp_path):
+    settings = Settings(out="rdf", base_output_dir=tmp_path, result_max_inline_bytes=1)
     exp = _run_with_result(tmp_path, {"loss": 0.2}, settings=settings)
 
     assert cordage.load(exp.output_dir).result == {"loss": 0.2}

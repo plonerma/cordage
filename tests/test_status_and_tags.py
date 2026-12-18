@@ -20,7 +20,7 @@ def test_series_status_and_tag_filtering(settings, resources_path):
     def load_filtered(status=(), tag=()):
         return [
             exp
-            for exp in cordage.scan(series_path)
+            for exp in cordage.load(series_path).members()
             if exp.has_status(*status) and exp.has_tag(*tag)
         ]
 
@@ -47,7 +47,7 @@ def test_series_status_and_tag_filtering(settings, resources_path):
     with pytest.raises(RuntimeError):
         cordage.run(func, args=[str(config_file)], settings=settings)
 
-    all_experiments = cordage.scan(series_path)
+    all_experiments = cordage.load(series_path).members()
 
     # experiments are sorted
     first, second, third = (manifest.output_dir for manifest in all_experiments)

@@ -245,8 +245,8 @@ def save_manifest(manifest: "Manifest") -> None:
     graph.add((run, PROV.wasAssociatedWith, agent))
 
     prepared = payload.prepare_manifest(manifest)
-    if prepared.spill is not None:
-        payload.write_spill(*prepared.spill)
+    if prepared.result_file is not None:
+        payload.write_result_file(*prepared.result_file)
     _add_config_fields(manifest, prepared, graph, run, children)
     _add_result(prepared, graph, run, children)
 
@@ -289,6 +289,21 @@ def _origin_from_graph(graph: Graph, field: URIRef, field_name: str) -> Origin:
     return Origin("generated")
 
 
+def parse_graph(path: str | PathLike) -> Graph:
+    """Parse a flat Cordage JSON-LD manifest with its own base IRI.
+
+    The file URI keeps relative identifiers isolated across manifests.
+    """
+    candidate = Path(path)
+    parsed = Dataset()
+    parsed.parse(candidate, format="json-ld", publicID=candidate.resolve().as_uri())
+    named = [graph for graph in parsed.graphs() if graph.identifier != DATASET_DEFAULT_GRAPH_ID]
+    if named:
+        msg = "RDF manifests must use a flat graph."
+        raise CordageError(msg)
+    return parsed.graph(DATASET_DEFAULT_GRAPH_ID)
+
+
 def load_manifest(
     path: str | PathLike,
     *,
@@ -300,19 +315,13 @@ def load_manifest(
         raise CordageError(msg)
 
     candidate = Path(path)
-    if candidate.suffix != ".json":
+    if candidate.is_dir():
         candidate = candidate / filename(settings)
     if not candidate.is_file():
         msg = f"Manifest not found: {candidate}"
         raise CordageError(msg)
 
-    dataset = Dataset()
-    dataset.parse(candidate, format="json-ld", publicID=candidate.resolve().as_uri())
-    named = [graph for graph in dataset.graphs() if graph.identifier != DATASET_DEFAULT_GRAPH_ID]
-    if named:
-        msg = "RDF manifests must use a flat graph."
-        raise CordageError(msg)
-    graph = dataset.graph(DATASET_DEFAULT_GRAPH_ID)
+    graph = parse_graph(candidate)
 
     runs = set(graph.subjects(RDF.type, CORDAGE.Run))
     if len(runs) != 1:
@@ -349,7 +358,7 @@ def load_manifest(
     for result_node in graph.subjects(RDF.type, CORDAGE.Result):
         result_path = next(graph.objects(result_node, CORDAGE.resultPath), None)
         if result_path is not None:
-            result = payload.read_spill(candidate.parent / str(result_path))
+            result = payload.read_result_file(candidate.parent / str(result_path))
             break
         value_node = next(graph.objects(result_node, RDF.value), None)
         if value_node is not None:

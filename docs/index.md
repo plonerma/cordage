@@ -80,3 +80,26 @@ are recorded as unknown defaults and produce a warning when defaults are include
 `manifest.resolved_complete` is false in that case, and
 `manifest.skipped_fields()` lists the affected field paths. The output directory
 is not part of the derived config — a rerun gets its own.
+
+## Querying a set of runs
+
+`cordage.scan("results")` returns a `ManifestCollection`: iterate it like a list
+of `Manifest` records, or query all RDF runs at once with SPARQL. The dataset is
+built on first access; legacy `cordage.json` runs stay in the sequence but are
+omitted from queries and counted in `collection.skipped_legacy`.
+
+`errors=` (default `"warn"`) applies to both loading records and building the
+query dataset: `"raise"` stops on the first broken manifest, `"warn"` logs and
+skips it, and `"skip"` skips silently.
+
+``` python
+runs = cordage.scan("results")
+for row in runs.query("SELECT ?run WHERE { ?run a cordage:Run }"):
+    print(row.run)
+
+graph = runs.graph("urn:uuid:...")  # one run's named graph
+graph = runs.reload("urn:uuid:...")  # re-read that run's manifest
+```
+
+Common prefixes (`cordage`, `sc`, `dct`, `prov`, `wd`, `wdt`, `rdf`, `rdfs`,
+`xsd`) are pre-bound.

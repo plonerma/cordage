@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class PreparedManifest:
     data: dict[str, Any]
-    spill: tuple[Path, str] | None
+    result_file: tuple[Path, str] | None
     config_values: dict[str, Any]
     config_dropped: tuple[tuple[str, str], ...]
     result_dropped: tuple[tuple[str, str], ...]
@@ -37,9 +37,9 @@ def _prepare_result(
     text = json.dumps(cleaned, indent=4, sort_keys=True)
     if (
         manifest.output_dir is not None
-        and len(text.encode()) > manifest.settings.result_spill_max_bytes
+        and len(text.encode()) > manifest.settings.result_max_inline_bytes
     ):
-        path = spill_path(manifest.output_dir, manifest.settings)
+        path = result_file_path(manifest.output_dir, manifest.settings)
         data["result"] = None
         data["result_ref"] = path.name
         return (path, text), text, ()
@@ -76,7 +76,7 @@ def _prepare_config(manifest: "Manifest") -> tuple[dict[str, Any], tuple[tuple[s
 
 
 def prepare_manifest(manifest: "Manifest") -> PreparedManifest:
-    """Sanitize a record and decide inline vs spill writing."""
+    """Sanitize a record and decide inline vs result-file writing."""
     data = manifest.to_dict()
     for key, value in list(data.items()):
         if key == "result":
@@ -87,18 +87,18 @@ def prepare_manifest(manifest: "Manifest") -> PreparedManifest:
         else:
             data[key] = cleaned
 
-    spill, result_text, result_dropped = _prepare_result(manifest, data)
+    result_file, result_text, result_dropped = _prepare_result(manifest, data)
     config_values, config_dropped = _prepare_config(manifest)
     return PreparedManifest(
-        data, spill, config_values, config_dropped, result_dropped, result_text
+        data, result_file, config_values, config_dropped, result_dropped, result_text
     )
 
 
-def spill_path(output_dir: PathLike, settings: Any) -> Path:
+def result_file_path(output_dir: PathLike, settings: Any) -> Path:
     return Path(output_dir) / f"{settings.prefix}result.json"
 
 
-def write_spill(path: Path, text: str) -> None:
+def write_result_file(path: Path, text: str) -> None:
     """Atomically write the standalone result payload."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_write(path) as fp:
@@ -107,6 +107,6 @@ def write_spill(path: Path, text: str) -> None:
             fp.write("\n")
 
 
-def read_spill(path: PathLike) -> Any:
+def read_result_file(path: PathLike) -> Any:
     """Read a standalone result payload."""
     return json.loads(Path(path).read_text(encoding="utf-8"))

@@ -9,7 +9,7 @@ from cordage.experiment import Experiment, Series, Trial
 from cordage.manifest import Manifest
 from cordage.runner import RunContext
 from cordage.settings import Settings, resolve_settings
-from cordage.store import load, scan
+from cordage.store import ManifestCollection, load, scan
 from cordage.type_defs import Status
 
 if TYPE_CHECKING:
@@ -41,6 +41,7 @@ def run(
 __all__ = [
     "Experiment",
     "Manifest",
+    "ManifestCollection",
     "Series",
     "Settings",
     "Status",

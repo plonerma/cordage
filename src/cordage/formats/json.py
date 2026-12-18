@@ -42,8 +42,8 @@ def save_manifest(manifest: "Manifest") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     prepared = payload.prepare_manifest(manifest)
-    if prepared.spill is not None:
-        payload.write_spill(*prepared.spill)
+    if prepared.result_file is not None:
+        payload.write_result_file(*prepared.result_file)
 
     with atomic_write(path) as fp:
         json.dump(prepared.data, fp, indent=4)
@@ -56,7 +56,7 @@ def load_manifest(
     settings: "Settings | None" = None,
 ) -> "Manifest":
     path = Path(path)
-    if path.suffix != ".json":
+    if path.is_dir():
         path = path / filename(settings)
 
     raw = dict(read_dict_from_file(path))
@@ -65,9 +65,9 @@ def load_manifest(
     manifest = record_cls.from_dict(raw)
     if result_ref is not None:
         try:
-            manifest.result = payload.read_spill(path.parent / str(result_ref))
+            manifest.result = payload.read_result_file(path.parent / str(result_ref))
         except OSError:
-            logger.warning("Could not read spilled result %s", result_ref)
+            logger.warning("Could not read result file %s", result_ref)
 
     if manifest.output_dir != path.parent:
         logger.info(
