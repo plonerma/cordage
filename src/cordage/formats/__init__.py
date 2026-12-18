@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from cordage.exceptions import CordageError
 from cordage.formats import json as json_format
+from cordage.formats import rdf as rdf_format
 
 if TYPE_CHECKING:
     from cordage.manifest import Manifest
@@ -20,7 +21,7 @@ DEFAULT_OUT = "json"
 DEFAULT_PREFIX = "cordage-"
 DEFAULT_MANIFEST_NAME = json_format.DEFAULT_MANIFEST_NAME
 
-_FORMATS = {DEFAULT_OUT: json_format}
+_FORMATS = {DEFAULT_OUT: json_format, "rdf": rdf_format}
 
 
 def available_formats() -> tuple[str, ...]:
@@ -75,9 +76,15 @@ def load_manifest(
 def check_reserved_names(output_dir: PathLike, settings: "Settings | None" = None) -> None:
     """Refuse an output dir holding files Cordage is going to write."""
     directory = Path(output_dir)
-    manifest_name = DEFAULT_MANIFEST_NAME if settings is None else settings.manifest_name
+    active = _get_format(_out_name(settings))
+    active_name = active.filename(settings)
     prefix = DEFAULT_PREFIX if settings is None else settings.prefix
-    reserved = {"manifest.json", manifest_name}
+    reserved = {
+        fmt.filename(settings)
+        for fmt in _FORMATS.values()
+        if fmt.filename(settings) != active_name
+    }
+    reserved.add(active_name)
 
     for entry in directory.iterdir():
         if entry.name in reserved or entry.name.startswith(prefix):

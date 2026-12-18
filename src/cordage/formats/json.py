@@ -24,7 +24,9 @@ DEFAULT_MANIFEST_NAME = "cordage.json"
 
 
 def filename(settings: "Settings | None" = None) -> str:
-    return DEFAULT_MANIFEST_NAME if settings is None else settings.manifest_name
+    if settings is None or settings.manifest_name is None:
+        return DEFAULT_MANIFEST_NAME
+    return settings.manifest_name
 
 
 def manifest_path(output_dir: PathLike, settings: "Settings | None" = None) -> Path:

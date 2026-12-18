@@ -6,12 +6,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Union
 
 from cordage.exceptions import InvalidValueError
-from cordage.formats import (
-    DEFAULT_MANIFEST_NAME,
-    DEFAULT_OUT,
-    DEFAULT_PREFIX,
-    available_formats,
-)
+from cordage.formats import DEFAULT_OUT, DEFAULT_PREFIX, available_formats
 from cordage.run_stack import current_experiment
 from cordage.utils.log import logger
 from cordage.utils.serialization import from_dict as config_from_dict
@@ -81,7 +76,8 @@ class Settings:
     config_only: bool = False
 
     out: str = DEFAULT_OUT
-    manifest_name: str = DEFAULT_MANIFEST_NAME
+    # None selects the format default (cordage.json / manifest.json).
+    manifest_name: str | None = None
     prefix: str = DEFAULT_PREFIX
 
     # Determines the logging behavior
