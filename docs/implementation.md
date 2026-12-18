@@ -8,7 +8,7 @@ and tooling, see the [contributing guide](https://github.com/plonerma/cordage/bl
 Dependencies point downwards only:
 
 ```
-__init__ / cli / runner  →  experiment / store / logging_setup  →  manifest / annotations / settings / series_spec  →  type_defs / exceptions / utils
+__init__ / cli / runner  →  experiment / store / logging_setup  →  manifest / annotations / formats / settings / series_spec  →  type_defs / exceptions / utils
 ```
 
 - `cordage.utils` is a leaf package: it imports nothing from cordage except
@@ -20,6 +20,8 @@ __init__ / cli / runner  →  experiment / store / logging_setup  →  manifest 
   creation) and the executable record flavors (`Trial`, `Series`).
 - `store.py` owns the read API (`load`/`scan`); `logging_setup.py` owns
   run-scoped handler attachment. Neither imports `experiment`.
+- `formats/` holds the writer/reader registry; `manifest.py` delegates
+  persistence to it, and formats never import `experiment`.
 - `runner.py` owns argument parsing and the call loop (`RunContext`,
   `run_experiment`). It imports `experiment` (never the other way round).
 - `cordage.json` / `annotations.json` are written by `manifest.py` /

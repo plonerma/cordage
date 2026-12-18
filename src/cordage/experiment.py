@@ -19,6 +19,7 @@ from typing import (
 
 from cordage.config_resolution.defaults import resolve_defaults_with_provenance
 from cordage.exceptions import CordageError
+from cordage.formats import check_reserved_names
 from cordage.logging_setup import setup_logging, teardown_logging
 from cordage.manifest import Manifest
 from cordage.series_spec import (
@@ -154,6 +155,7 @@ class Experiment(Generic[ConfigClass]):
         self.manifest.status = Status.RUNNING
         self.manifest.additional_info["process_id"] = getpid()
         self._create_output_dir()
+        check_reserved_names(self.output_dir, self.settings)
         self._setup_logging()
         try:
             self.manifest.provenance.check_overlaps(

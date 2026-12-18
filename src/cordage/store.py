@@ -2,6 +2,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Literal
 
+from cordage import formats
 from cordage.exceptions import CordageError, ManifestLoadError
 from cordage.manifest import Manifest, load_manifest
 from cordage.utils.log import logger
@@ -53,17 +54,18 @@ def scan(
 
     results_path = Path(results_path)
 
-    candidates = [
-        p.parent
-        for p in results_path.rglob("*/cordage.json")
-        if not (
-            skip_hidden
-            and any(part.startswith(".") for part in (p.relative_to(results_path)).parts)
-        )
-    ]
+    parents: set[Path] = set()
+    for name in formats.manifest_names():
+        for p in results_path.rglob(f"*/{name}"):
+            if skip_hidden and any(
+                part.startswith(".") for part in (p.relative_to(results_path)).parts
+            ):
+                continue
+            parents.add(p.parent)
+
     # shallowest first, so a series claims its subtree
     # before its trials
-    candidates.sort(key=lambda p: (len(p.parts), str(p)))
+    candidates = sorted(parents, key=lambda p: (len(p.parts), str(p)))
 
     claimed_series: list[Path] = []
     manifests: list[Manifest] = []
