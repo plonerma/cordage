@@ -4,7 +4,9 @@ The file holds a single flat graph. Named graphs are introduced by the
 reader when manifests are loaded into a Dataset for querying.
 """
 
+import json
 import platform
+from datetime import datetime
 from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,10 +19,14 @@ from cordage.__about__ import __version__
 from cordage.exceptions import CordageError
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
+from cordage.utils.field_path import ConfigFieldPath
+from cordage.utils.flattening import flattened_items
+from cordage.utils.serialization import DROPPED, sanitize_for_json
 
 if TYPE_CHECKING:
     from cordage.manifest import Manifest
     from cordage.settings import Settings
+    from cordage.utils.provenance import Origin
 
 
 CORDAGE_NAMESPACE = "https://plonerma.github.io/cordage/ns#"
@@ -36,9 +42,19 @@ CONTEXT = {
     "wd": "http://www.wikidata.org/entity/",
     "wdt": "http://www.wikidata.org/prop/direct/",
     "cordage": CORDAGE_NAMESPACE,
+    # Croissant term; schema.org has no page for it.
+    "sha256": "http://schema.org/sha256",
 }
 
 SC = Namespace(CONTEXT["sc"])
+
+STATIC_ORIGINS = {
+    "default": CORDAGE.ConfigDefaultOrigin,
+    "cli": CORDAGE.ConfigCliOrigin,
+    "api": CORDAGE.ConfigApiOrigin,
+    "series": CORDAGE.ConfigSeriesOrigin,
+    "generated": CORDAGE.ConfigGeneratedOrigin,
+}
 
 
 def filename(settings: "Settings | None" = None) -> str:
@@ -56,6 +72,96 @@ def _run_id(manifest: "Manifest") -> URIRef:
         return URIRef(manifest.run_id)
     seed = f"{manifest.function}|{manifest.start_time}|{manifest.output_dir}"
     return URIRef(f"urn:uuid:{uuid5(NAMESPACE_URL, seed)}")
+
+
+def _value_literal(value: Any) -> Literal:
+    if isinstance(value, bool):
+        return Literal(value, datatype=XSD.boolean)
+    if isinstance(value, int):
+        return Literal(value, datatype=XSD.integer)
+    if isinstance(value, float):
+        return Literal(value, datatype=XSD.double)
+    if isinstance(value, datetime):
+        return Literal(value.isoformat(), datatype=XSD.dateTime)
+    if isinstance(value, str):
+        return Literal(value)
+    if value is None:
+        return Literal("null", datatype=RDF.JSON)
+    return Literal(json.dumps(value, sort_keys=True, default=str), datatype=RDF.JSON)
+
+
+def _origin_node(
+    origin: "Origin",
+    children: Namespace,
+    graph: Graph,
+    cache: dict[str, URIRef],
+) -> URIRef:
+    if origin.kind != "file":
+        return STATIC_ORIGINS[origin.kind]
+
+    source = str(origin.details.get("source", ""))
+    if source in cache:
+        return cache[source]
+
+    node = children[f"config-file-{len(cache) + 1}"]
+    graph.add((node, RDF.type, CORDAGE.ConfigFileOrigin))
+    graph.add((node, CORDAGE.configFilePath, Literal(source)))
+    sha256 = origin.details.get("sha256")
+    if sha256:
+        graph.add((node, SC.sha256, Literal(sha256)))
+    cache[source] = node
+    return node
+
+
+def _add_config_fields(
+    manifest: "Manifest", graph: Graph, run: URIRef, children: Namespace
+) -> None:
+    config = children.configuration
+    graph.add((config, RDF.type, PROV.Entity))
+    graph.add((config, RDF.type, CORDAGE.Configuration))
+    graph.add((run, PROV.used, config))
+    graph.add((config, CORDAGE.allConfigValuesRecorded, Literal(manifest.resolved_complete)))
+
+    values = {
+        ConfigFieldPath(path).format(): value for path, value in flattened_items(manifest.config())
+    }
+    unrecorded = {path.format() for path in manifest.skipped_fields()}
+    origin_cache: dict[str, URIRef] = {}
+
+    for index, (path, node) in enumerate(manifest.provenance.walk(), start=1):
+        if not path:
+            continue
+        name = path.format()
+        record = children[f"config-field-{index}"]
+        graph.add((record, RDF.type, CORDAGE.ConfigField))
+        graph.add((record, RDF.type, SC.PropertyValue))
+        graph.add((record, SC.name, Literal(name)))
+        graph.add((config, SC.additionalProperty, record))
+
+        origin = node.last_origin
+        if origin is not None:
+            graph.add(
+                (
+                    record,
+                    CORDAGE.configValueOrigin,
+                    _origin_node(origin, children, graph, origin_cache),
+                )
+            )
+
+        if name not in values:
+            continue
+        cleaned = sanitize_for_json(values[name], name)
+        if cleaned is DROPPED:
+            unrecorded.add(name)
+            continue
+        graph.add((record, SC.value, _value_literal(cleaned)))
+
+    for index, name in enumerate(sorted(unrecorded), start=1):
+        record = children[f"unrecorded-field-{index}"]
+        graph.add((record, RDF.type, CORDAGE.unrecordedConfigField))
+        graph.add((record, SC.name, Literal(name)))
+        graph.add((record, CORDAGE.valueType, Literal("unknown")))
+        graph.add((config, CORDAGE.unrecordedConfigField, record))
 
 
 def save_manifest(manifest: "Manifest") -> None:
@@ -105,6 +211,7 @@ def save_manifest(manifest: "Manifest") -> None:
     graph.add((agent, SC.softwareVersion, Literal(__version__)))
     graph.add((agent, CORDAGE.pythonVersion, Literal(platform.python_version())))
     graph.add((run, PROV.wasAssociatedWith, agent))
+    _add_config_fields(manifest, graph, run, children)
 
     text = graph.serialize(format="json-ld", context=CONTEXT, indent=2)
     with atomic_write(path) as fp:
