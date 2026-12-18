@@ -171,19 +171,27 @@ class Manifest(AnnotationsMixin):
         return from_dict(config_cls, data, strict=self.settings.strict_mode)
 
     def members(self, *, reload: bool = False) -> list["Manifest"]:
-        """Load a series' members from its output directory."""
+        """Load a series' members in trial-index order."""
         if not self.is_series or self.output_dir is None:
             return []
         if self.member_manifests and not reload:
             return self.member_manifests
 
-        members = []
-        for child in sorted(self.output_dir.iterdir()):
+        members: list[Manifest] = []
+        for child in self.output_dir.iterdir():
             if not child.is_dir() or not formats.manifest_path(child, self.settings).exists():
                 continue
             member = load_manifest(child, settings=self.settings)
             member.load_annotations()
             members.append(member)
+
+        def sort_key(member: Manifest) -> tuple[int, int, str]:
+            index = member.additional_info.get("trial_index")
+            if isinstance(index, int):
+                return (0, index, "")
+            return (1, 0, member.output_dir.name if member.output_dir else "")
+
+        members.sort(key=sort_key)
         self.member_manifests = members
         return members
 

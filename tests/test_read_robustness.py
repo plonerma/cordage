@@ -1,13 +1,10 @@
 """Read-side regressions fixed by the query-API work.
 
-Each test is a strict xfail until the structural step that fixes the
-underlying issue lands; an unexpected pass then fails the suite so the
-marker can be removed.
+Tests started as strict xfails; each marker was removed when its fix
+landed so these remain regression tests.
 """
 
 from dataclasses import dataclass
-
-import pytest
 
 import cordage
 from cordage.manifest import Manifest
@@ -31,7 +28,6 @@ def test_scan_includes_manifest_in_scanned_root(settings):
     assert manifests[0].output_dir == experiment.output_dir
 
 
-@pytest.mark.xfail(strict=True, reason="series members() sorts lexicographically (#240).")
 def test_series_members_are_in_trial_index_order(settings, tmp_path):
     root = tmp_path / "series"
     root.mkdir()
