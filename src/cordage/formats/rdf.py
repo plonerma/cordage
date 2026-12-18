@@ -4,14 +4,16 @@ The file holds a single flat graph. Named graphs are introduced by the
 reader when manifests are loaded into a Dataset for querying.
 """
 
+import platform
 from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
 from rdflib import Graph, Literal, Namespace, URIRef
-from rdflib.namespace import RDF, XSD
+from rdflib.namespace import PROV, RDF, XSD
 
+from cordage.__about__ import __version__
 from cordage.exceptions import CordageError
 from cordage.type_defs import Status
 from cordage.utils.atomic_io import atomic_write
@@ -22,12 +24,10 @@ if TYPE_CHECKING:
 
 
 CORDAGE_NAMESPACE = "https://plonerma.github.io/cordage/ns#"
-PROV = Namespace("http://www.w3.org/ns/prov#")
+CORDAGE = Namespace(CORDAGE_NAMESPACE)
 DEFAULT_MANIFEST_NAME = "manifest.json"
 
-STATUS_IRIS = {
-    status: URIRef(f"{CORDAGE_NAMESPACE}status{status.name.capitalize()}") for status in Status
-}
+STATUS_IRIS = {status: CORDAGE[f"status{status.name.capitalize()}"] for status in Status}
 
 CONTEXT = {
     "sc": "http://schema.org/",
@@ -37,6 +37,8 @@ CONTEXT = {
     "wdt": "http://www.wikidata.org/prop/direct/",
     "cordage": CORDAGE_NAMESPACE,
 }
+
+SC = Namespace(CONTEXT["sc"])
 
 
 def filename(settings: "Settings | None" = None) -> str:
@@ -70,13 +72,14 @@ def save_manifest(manifest: "Manifest") -> None:
         graph.bind(prefix, Namespace(iri))
 
     run = _run_id(manifest)
-    graph.add((run, RDF.type, URIRef(f"{CORDAGE_NAMESPACE}Run")))
-    graph.add((run, RDF.type, URIRef(f"{PROV}Activity")))
+    children = Namespace(f"{run}#")
+    graph.add((run, RDF.type, CORDAGE.Run))
+    graph.add((run, RDF.type, PROV.Activity))
     if manifest.start_time is not None:
         graph.add(
             (
                 run,
-                URIRef(f"{PROV}startedAtTime"),
+                PROV.startedAtTime,
                 Literal(manifest.start_time.isoformat(), datatype=XSD.dateTime),
             )
         )
@@ -84,11 +87,24 @@ def save_manifest(manifest: "Manifest") -> None:
         graph.add(
             (
                 run,
-                URIRef(f"{PROV}endedAtTime"),
+                PROV.endedAtTime,
                 Literal(manifest.end_time.isoformat(), datatype=XSD.dateTime),
             )
         )
-    graph.add((run, URIRef(f"{CORDAGE_NAMESPACE}status"), STATUS_IRIS[manifest.status]))
+    graph.add((run, CORDAGE.status, STATUS_IRIS[manifest.status]))
+
+    marker = children.manifest
+    graph.add((marker, RDF.type, CORDAGE.Manifest))
+    graph.add((marker, CORDAGE.manifestVersion, Literal(1)))
+    graph.add((run, CORDAGE.manifest, marker))
+
+    agent = children.software
+    graph.add((agent, RDF.type, PROV.SoftwareAgent))
+    graph.add((agent, RDF.type, SC.SoftwareApplication))
+    graph.add((agent, SC.name, Literal("cordage")))
+    graph.add((agent, SC.softwareVersion, Literal(__version__)))
+    graph.add((agent, CORDAGE.pythonVersion, Literal(platform.python_version())))
+    graph.add((run, PROV.wasAssociatedWith, agent))
 
     text = graph.serialize(format="json-ld", context=CONTEXT, indent=2)
     with atomic_write(path) as fp:
