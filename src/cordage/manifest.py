@@ -36,7 +36,7 @@ ConfigT = TypeVar("ConfigT", bound="DataclassInstance")
 
 MANIFEST_VERSION = 2
 
-NON_PERSISTED_FIELDS = frozenset({"annotations", "member_manifests"})
+NON_PERSISTED_FIELDS = frozenset({"annotations", "member_manifests", "run_id"})
 
 logger = logging.getLogger("cordage")
 
@@ -64,6 +64,7 @@ class Manifest(AnnotationsMixin):
     manifest_version: int = MANIFEST_VERSION
 
     output_dir: Path | None = None
+    run_id: str | None = None
     status: Status = Status.UNKNOWN
 
     start_time: datetime | None = None
@@ -113,6 +114,7 @@ class Manifest(AnnotationsMixin):
         return dataclass_replace(
             self,
             output_dir=None,
+            run_id=None,
             configuration={} if configuration is None else configuration,
             additional_info={} if additional_info is None else additional_info,
             annotations={},

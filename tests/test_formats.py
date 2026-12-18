@@ -4,10 +4,13 @@ import json
 
 import pytest
 from config_classes import SimpleConfig
+from rdflib import Graph, URIRef
+from rdflib.namespace import RDF
 
 import cordage
 from cordage import formats
 from cordage.exceptions import CordageError, InvalidValueError
+from cordage.formats.rdf import CORDAGE_NAMESPACE, STATUS_IRIS
 from cordage.manifest import manifest_path
 from cordage.settings import Settings
 
@@ -60,6 +63,9 @@ def test_run_writes_the_default_manifest_name(settings):
 
     exp = cordage.run(func, args=[], settings=settings)
     assert (exp.output_dir / "cordage.json").exists()
+    assert exp.manifest.run_id is not None
+    assert exp.manifest.run_id.startswith("urn:uuid:")
+    assert "run_id" not in json.loads((exp.output_dir / "cordage.json").read_text())
 
 
 def test_rdf_writer_writes_jsonld(tmp_path):
@@ -74,4 +80,24 @@ def test_rdf_writer_writes_jsonld(tmp_path):
     data = json.loads((exp.output_dir / "manifest.json").read_text())
 
     assert data["@context"]["cordage"] == "https://plonerma.github.io/cordage/ns#"
-    assert "@graph" in data
+    # A flat graph with one node is emitted as a top-level node.
+    assert "@id" in data and "@graph" not in data
+
+
+def test_rdf_writer_records_run_entity(tmp_path):
+    def func(config: SimpleConfig):
+        pass
+
+    exp = cordage.run(
+        func,
+        args=[],
+        settings=Settings(out="rdf", base_output_dir=tmp_path),
+    )
+    graph = Graph().parse(exp.output_dir / "manifest.json", format="json-ld")
+    assert exp.manifest.run_id is not None
+    run = URIRef(exp.manifest.run_id)
+
+    assert (run, RDF.type, URIRef(f"{CORDAGE_NAMESPACE}Run")) in graph
+    assert (run, URIRef(f"{CORDAGE_NAMESPACE}status"), STATUS_IRIS[exp.manifest.status]) in graph
+    assert len(list(graph.objects(run, URIRef("http://www.w3.org/ns/prov#startedAtTime")))) == 1
+    assert len(list(graph.objects(run, URIRef("http://www.w3.org/ns/prov#endedAtTime")))) == 1

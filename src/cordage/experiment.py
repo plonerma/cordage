@@ -16,6 +16,7 @@ from typing import (
     TypeVar,
     overload,
 )
+from uuid import uuid4
 
 from cordage.config_resolution.defaults import resolve_defaults_with_provenance
 from cordage.exceptions import CordageError
@@ -152,6 +153,7 @@ class Experiment(Generic[ConfigClass]):
             raise CordageError(msg)
 
         self.manifest.start_time = datetime.now(timezone.utc).astimezone()
+        self.manifest.run_id = f"urn:uuid:{uuid4()}"
         self.manifest.status = Status.RUNNING
         self.manifest.additional_info["process_id"] = getpid()
         self._create_output_dir()

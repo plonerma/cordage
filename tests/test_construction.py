@@ -129,6 +129,7 @@ def test_replace_for_trial_resets_fields(settings, tmp_path):
         annotations={"comment": "series"},
         status=Status.PENDING,
     )
+    record.run_id = "urn:uuid:series"
 
     child = record.replace_for_trial(configuration={"a": 1}, additional_info={"trial_index": 1})
 
@@ -140,4 +141,5 @@ def test_replace_for_trial_resets_fields(settings, tmp_path):
     assert child.annotations == {}
     assert child.status is Status.UNKNOWN
     assert child.provenance is not record.provenance
+    assert child.run_id is None
     assert child.function == record.function
