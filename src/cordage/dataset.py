@@ -8,6 +8,7 @@ layer and never imports the run lifecycle.
 """
 
 import json
+from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 
@@ -22,6 +23,14 @@ from cordage.formats.rdf import CORDAGE
 from cordage.utils.log import logger
 
 DEFAULT_PREFIXES = rdf_format.CONTEXT
+
+
+@dataclass(frozen=True)
+class DatasetBundle:
+    """The query dataset and the number of legacy manifests left out."""
+
+    dataset: Dataset
+    skipped_legacy: int
 
 
 def _candidate_paths(root: Path) -> list[Path]:
@@ -52,12 +61,11 @@ def _add_result_files(graph: Graph, path: Path) -> None:
         )
 
 
-def build_dataset(root: str | PathLike) -> Dataset:
+def build_dataset(root: str | PathLike) -> DatasetBundle:
     """Parse every RDF manifest below `root` into a named graph per run.
 
-    Legacy manifests are ignored here (see the skip count in the read
-    collection). A broken manifest or a repeated run UUID raises
-    `ManifestLoadError`.
+    Legacy manifests are skipped and counted; a broken manifest or a
+    repeated run UUID raises `ManifestLoadError`.
     """
     directory = Path(root)
     if directory.is_file():
@@ -70,10 +78,11 @@ def build_dataset(root: str | PathLike) -> Dataset:
     for prefix, iri in DEFAULT_PREFIXES.items():
         dataset.bind(prefix, Namespace(iri))
 
+    skipped_legacy = 0
     seen: dict[URIRef, Path] = {}
     for path in paths:
         if path.name != rdf_format.filename():
-            logger.debug("Skipping legacy manifest %s in dataset build", path)
+            skipped_legacy += 1
             continue
         try:
             graph = rdf_format.parse_graph(path)
@@ -99,4 +108,8 @@ def build_dataset(root: str | PathLike) -> Dataset:
             msg = f"Could not load manifest {path}: {exc}"
             raise ManifestLoadError(msg) from exc
 
-    return dataset
+    if skipped_legacy:
+        logger.warning(
+            "Skipped %d legacy manifest(s); queries cover RDF manifests only.", skipped_legacy
+        )
+    return DatasetBundle(dataset=dataset, skipped_legacy=skipped_legacy)
