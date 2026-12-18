@@ -1,19 +1,22 @@
 """Building a query Dataset from a tree of RDF manifests."""
 
+import json
 import logging
 import shutil
 
 import pytest
 from config_classes import SimpleConfig
-from rdflib import URIRef
+from rdflib import Namespace, URIRef
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib.namespace import RDF
 
 import cordage
 from cordage.dataset import build_dataset
 from cordage.exceptions import ManifestLoadError
-from cordage.formats.rdf import CORDAGE, CORDAGE_NAMESPACE
+from cordage.formats.rdf import CONTEXT, CORDAGE, CORDAGE_NAMESPACE
 from cordage.settings import Settings
+
+SC = Namespace("http://schema.org/")
 
 
 def _run_rdf(tmp_path, settings=None):
@@ -93,3 +96,35 @@ def test_build_dataset_rejects_duplicate_run_ids(tmp_path):
 
     with pytest.raises(ManifestLoadError, match="Duplicate run UUID"):
         build_dataset(tmp_path)
+
+
+def _write_manifest(directory, run_id, name):
+    directory.mkdir(parents=True)
+    document = {
+        "@context": CONTEXT,
+        "@graph": [
+            {"@id": run_id, "@type": ["prov:Activity", "cordage:Run"]},
+            {"@id": "#shared", "sc:name": name},
+        ],
+    }
+    (directory / "manifest.json").write_text(json.dumps(document))
+
+
+def test_build_dataset_isolates_relative_identifiers(tmp_path):
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_id = "urn:uuid:11111111-1111-1111-1111-111111111111"
+    second_id = "urn:uuid:22222222-2222-2222-2222-222222222222"
+    _write_manifest(first_dir, first_id, "first")
+    _write_manifest(second_dir, second_id, "second")
+
+    bundle = build_dataset(tmp_path)
+
+    first_base = (first_dir / "manifest.json").resolve().as_uri()
+    second_base = (second_dir / "manifest.json").resolve().as_uri()
+    shared = set(bundle.dataset.subjects(SC.name, None))
+    assert shared == {URIRef(f"{first_base}#shared"), URIRef(f"{second_base}#shared")}
+    first_graph = bundle.dataset.graph(URIRef(first_id))
+    second_graph = bundle.dataset.graph(URIRef(second_id))
+    assert (URIRef(f"{first_base}#shared"), None, None) in first_graph
+    assert (URIRef(f"{second_base}#shared"), None, None) in second_graph

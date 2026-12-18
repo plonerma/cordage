@@ -290,7 +290,10 @@ def _origin_from_graph(graph: Graph, field: URIRef, field_name: str) -> Origin:
 
 
 def parse_graph(path: str | PathLike) -> Graph:
-    """Parse a flat Cordage JSON-LD manifest with its own base IRI."""
+    """Parse a flat Cordage JSON-LD manifest with its own base IRI.
+
+    The file URI keeps relative identifiers isolated across manifests.
+    """
     candidate = Path(path)
     parsed = Dataset()
     parsed.parse(candidate, format="json-ld", publicID=candidate.resolve().as_uri())
