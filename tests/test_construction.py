@@ -26,6 +26,7 @@ def _series_record(settings, *, series_spec=None, **fields):
             "series_spec": series_spec,
             "trial_indices": None,
         },
+        record_type="series",
         **fields,
     )
 

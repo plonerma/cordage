@@ -22,7 +22,7 @@ from cordage import formats
 from cordage.annotations import AnnotationsMixin, save_annotations
 from cordage.exceptions import CordageError, DecodingError
 from cordage.settings import Settings
-from cordage.type_defs import Status
+from cordage.type_defs import RecordType, Status
 from cordage.utils.config_updates import apply_default_updates
 from cordage.utils.field_path import ConfigFieldPath
 from cordage.utils.plain_value_conversion import from_dict, to_dict
@@ -62,6 +62,8 @@ class Manifest(AnnotationsMixin):
     configuration: dict[str, Any]
 
     manifest_version: int = MANIFEST_VERSION
+
+    record_type: RecordType = "run"
 
     output_dir: Path | None = None
     run_id: str | None = None
@@ -103,9 +105,10 @@ class Manifest(AnnotationsMixin):
 
         Every field is inherited except the trial-specific ones:
         `output_dir`, `parent_dir`, `configuration`, `additional_info`,
-        `annotations` and `status` are reset. Provenance defaults to a
-        copy of this record's tree. Mutable values are passed through
-        as supplied, so callers wanting isolation provide the copies.
+        `annotations`, `status` and `record_type` are reset. Provenance
+        defaults to a copy of this record's tree. Mutable values are
+        passed through as supplied, so callers wanting isolation provide
+        the copies.
         """
         if additional_info is not None and not isinstance(additional_info, dict):
             msg = f"additional_info must be a dict, got {type(additional_info).__name__}"
@@ -120,12 +123,14 @@ class Manifest(AnnotationsMixin):
             annotations={},
             status=Status.UNKNOWN,
             parent_dir=None,
+            record_type="run",
             provenance=self.provenance.copy() if provenance is None else provenance,
         )
 
     @property
     def is_series(self) -> bool:
-        return isinstance(self.configuration, dict) and "series_spec" in self.configuration
+        """Whether the record is a series record (persisted marker)."""
+        return self.record_type == "series"
 
     def has_status(self, *status: Status) -> bool:
         """Whether the record has one of the given statuses."""

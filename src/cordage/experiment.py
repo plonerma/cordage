@@ -331,11 +331,13 @@ class Series(Experiment[ConfigClass]):
             "and additional keywords cannot be set."
         )
         if manifest is None:
+            validate_series_spec(series_spec)
             kw["configuration"] = {
                 "base_config": base_config,
                 "series_spec": normalize_series_spec(series_spec),
                 "trial_indices": trial_indices,
             }
+            kw["record_type"] = "series"
         elif base_config is not None or series_spec is not None or kw:
             raise TypeError(message)
         record = self._record_from_args(manifest, kw, message)

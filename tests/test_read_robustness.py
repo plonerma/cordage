@@ -4,7 +4,7 @@ Tests started as strict xfails; each marker was removed when its fix
 landed so these remain regression tests.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cordage
 from cordage.manifest import Manifest
@@ -13,6 +13,11 @@ from cordage.manifest import Manifest
 @dataclass
 class SimpleConfig:
     a: int = 42
+
+
+@dataclass
+class SeriesSpecFieldConfig:
+    series_spec: str = "default"
 
 
 def _no_op(config: SimpleConfig):
@@ -46,6 +51,7 @@ def test_series_members_are_in_trial_index_order(settings, tmp_path):
         function="f",
         settings=settings,
         configuration={"series_spec": {"a": [1, 2, 10]}},
+        record_type="series",
         output_dir=root,
     )
 
@@ -59,3 +65,32 @@ def test_load_accepts_output_directory_ending_in_json(settings, tmp_path):
     loaded = cordage.load(output_dir)
 
     assert loaded.output_dir == output_dir
+
+
+def test_config_field_named_series_spec_is_not_a_series(settings):
+    """A `series_spec` config field does not make a record a series."""
+
+    def func(config: SeriesSpecFieldConfig):
+        pass
+
+    experiment = cordage.run(func, args=["--series_spec", "supplied"], settings=settings)
+
+    loaded = cordage.load(experiment.output_dir)
+
+    assert not loaded.is_series
+    assert loaded.members() == []
+
+
+def test_series_record_type_survives_rdf_round_trip(settings, resources_path):
+    """A series written as RDF loads back as a series record."""
+
+    def func(config: SimpleConfig):
+        pass
+
+    series = cordage.run(
+        func,
+        args=[str(resources_path / "series_simple.yaml")],
+        settings=replace(settings, out="rdf"),
+    )
+
+    assert cordage.load(series.output_dir).is_series
