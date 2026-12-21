@@ -45,6 +45,7 @@ class TestLegacyManifestShape:
             "settings",
             "configuration",
             "manifest_version",
+            "record_type",
             "output_dir",
             "status",
             "start_time",

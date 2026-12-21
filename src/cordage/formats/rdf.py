@@ -230,6 +230,8 @@ def save_manifest(manifest: "Manifest") -> None:
             )
         )
     graph.add((run, CORDAGE.status, STATUS_IRIS[manifest.status]))
+    if manifest.record_type == "series":
+        graph.add((run, CORDAGE.recordType, Literal("series")))
 
     marker = children.manifest
     graph.add((marker, RDF.type, CORDAGE.Manifest))
@@ -368,12 +370,14 @@ def load_manifest(
     status_iri = next(graph.objects(run, CORDAGE.status), None)
     started = next(graph.objects(run, PROV.startedAtTime), None)
     ended = next(graph.objects(run, PROV.endedAtTime), None)
+    record_type = next(graph.objects(run, CORDAGE.recordType), None)
 
     return record_cls(
         function="",
         settings=settings,
         configuration=configuration,
         manifest_version=1,
+        record_type="series" if str(record_type) == "series" else "run",
         output_dir=candidate.parent,
         run_id=str(run),
         status=STATUS_VALUES.get(status_iri, Status.UNKNOWN),
