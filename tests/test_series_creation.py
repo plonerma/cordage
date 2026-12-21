@@ -182,6 +182,19 @@ def test_out_of_range_trial_index_raises(settings, resources_path):
         cordage.run(func, args=[str(config_file), "--trial-index", "4"], settings=settings)
 
 
+def test_non_dict_series_spec_entry_raises_series_spec_error(settings, tmp_path):
+    """A list entry that is not a dict must raise SeriesSpecError."""
+
+    def func(config: SimpleConfig):
+        pass
+
+    config_file = tmp_path / "series.json"
+    config_file.write_text(json.dumps({"a": 1, "__series__": ["not-a-dict"]}))
+
+    with pytest.raises(SeriesSpecError):
+        cordage.run(func, args=[str(config_file)], settings=settings)
+
+
 def test_trial_output_dirs_stable_across_iterations(settings, resources_path):
     def func(config: SimpleConfig, cordage_trial: cordage.Trial):
         pass
