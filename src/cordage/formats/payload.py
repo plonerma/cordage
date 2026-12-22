@@ -62,9 +62,12 @@ def _config_leaves(value: Any, prefix: tuple[str | int, ...] = ()) -> Any:
 
 
 def _prepare_config(manifest: "Manifest") -> tuple[dict[str, Any], tuple[tuple[str, str], ...]]:
-    values = {
-        ConfigFieldPath(path).format(): value for path, value in _config_leaves(manifest.config())
-    }
+    if manifest.is_series:
+        # Keep series config whole so it round-trips on read.
+        values = dict(manifest.configuration)
+    else:
+        leaves = _config_leaves(manifest.config())
+        values = {ConfigFieldPath(path).format(): value for path, value in leaves}
     collected: list[tuple[str, str]] = []
     for name, value in list(values.items()):
         cleaned = sanitize_plain_value(value, name, dropped=collected)

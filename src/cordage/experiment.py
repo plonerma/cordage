@@ -351,8 +351,7 @@ class Series(Experiment[ConfigClass]):
         if self.manifest.output_dir is not None:
             self.set_output_dir(self.manifest.output_dir)
 
-        if not self.is_singular:
-            validate_trial_indices(self.manifest.configuration.get("trial_indices"), len(self))
+        validate_trial_indices(self.manifest.configuration.get("trial_indices"), len(self))
 
     @property
     def base_config(self) -> dict[str, Any]:
@@ -481,10 +480,5 @@ class Series(Experiment[ConfigClass]):
         return effective_indices(entries, len(self))
 
     def get_all_trials(self, *, include_skipped: bool = False) -> Iterator[Trial[ConfigClass]]:
-        if not self.is_singular:
-            for i in self.get_effective_indices(include_skipped=include_skipped):
-                yield self.trials[i - 1]
-
-        else:
-            assert len(self.trials) == 1
-            yield self.trials[0]
+        for i in self.get_effective_indices(include_skipped=include_skipped):
+            yield self.trials[i - 1]

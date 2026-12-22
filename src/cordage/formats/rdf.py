@@ -136,10 +136,13 @@ def _add_config_fields(
     unrecorded |= {name for name, _ in prepared.config_dropped}
     origin_cache: dict[str, URIRef] = {}
 
+    emitted: set[str] = set()
+    index = 0
     for index, (path, node) in enumerate(manifest.provenance.walk(), start=1):
         if not path:
             continue
         name = path.format()
+        emitted.add(name)
         record = children[f"config-field-{index}"]
         graph.add((record, RDF.type, CORDAGE.ConfigField))
         graph.add((record, RDF.type, SC.PropertyValue))
@@ -159,6 +162,18 @@ def _add_config_fields(
         if name not in values:
             continue
         graph.add((record, SC.value, _value_literal(values[name])))
+
+    # Values without a provenance node (series config) get no origin.
+    for name, value in values.items():
+        if name in emitted:
+            continue
+        index += 1
+        record = children[f"config-field-{index}"]
+        graph.add((record, RDF.type, CORDAGE.ConfigField))
+        graph.add((record, RDF.type, SC.PropertyValue))
+        graph.add((record, SC.name, Literal(name)))
+        graph.add((config, SC.additionalProperty, record))
+        graph.add((record, SC.value, _value_literal(value)))
 
     for index, name in enumerate(sorted(unrecorded), start=1):
         record = children[f"unrecorded-field-{index}"]

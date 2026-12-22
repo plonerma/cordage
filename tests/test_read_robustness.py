@@ -6,6 +6,8 @@ landed so these remain regression tests.
 
 from dataclasses import dataclass, replace
 
+import pytest
+
 import cordage
 from cordage.manifest import Manifest
 
@@ -94,3 +96,20 @@ def test_series_record_type_survives_rdf_round_trip(settings, resources_path):
     )
 
     assert cordage.load(series.output_dir).is_series
+
+
+def test_load_rejects_inconsistent_series_record(settings, tmp_path):
+    """An inconsistent series record fails to load."""
+
+    root = tmp_path / "series"
+    root.mkdir()
+    Manifest(
+        function="f",
+        settings=settings,
+        configuration={"base_config": {}, "series_spec": "bad", "trial_indices": None},
+        record_type="series",
+        output_dir=root,
+    ).save()
+
+    with pytest.raises(cordage.exceptions.ManifestLoadError):
+        cordage.load(root)
