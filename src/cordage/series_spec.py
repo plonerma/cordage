@@ -2,7 +2,8 @@
 
 A *series spec* is either a list of per-trial config updates (each a
 (possibly nested) dict), a dict mapping dotted keys to lists of values,
-or None (a single trial).
+or None (a single trial). An empty list or an empty value list yields
+zero trials, which is valid.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
