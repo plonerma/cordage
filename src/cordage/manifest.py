@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from cordage import formats
 from cordage.annotations import AnnotationsMixin, save_annotations
 from cordage.exceptions import CordageError, DecodingError
+from cordage.series_spec import num_trials, validate_series_spec, validate_trial_indices
 from cordage.settings import Settings
 from cordage.type_defs import RecordType, Status
 from cordage.utils.config_updates import apply_default_updates
@@ -50,7 +51,29 @@ def save_manifest(manifest: "Manifest") -> None:
 
 
 def load_manifest(path: str | PathLike, *, settings: "Settings | None" = None) -> "Manifest":
-    return formats.load_manifest(path, record_cls=Manifest, settings=settings)
+    manifest = formats.load_manifest(path, record_cls=Manifest, settings=settings)
+    validate_record(manifest)
+    return manifest
+
+
+def validate_record(manifest: "Manifest") -> None:
+    """Raise for a structurally inconsistent series record."""
+    if not manifest.is_series:
+        return
+
+    configuration = manifest.configuration
+    if not isinstance(configuration, dict):
+        msg = "A series record needs a mapping configuration."
+        raise DecodingError(msg)
+
+    for key in ("base_config", "series_spec"):
+        if key not in configuration:
+            msg = f"Series record configuration has no {key!r}."
+            raise DecodingError(msg)
+
+    spec = configuration["series_spec"]
+    validate_series_spec(spec)
+    validate_trial_indices(configuration.get("trial_indices"), num_trials(spec))
 
 
 @dataclass

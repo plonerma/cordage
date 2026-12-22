@@ -182,6 +182,18 @@ def test_out_of_range_trial_index_raises(settings, resources_path):
         cordage.run(func, args=[str(config_file), "--trial-index", "4"], settings=settings)
 
 
+def test_trial_index_on_single_trial_run_is_validated(settings):
+    """On a single-trial config, index 1 is a no-op and 2 errors."""
+
+    def func(config: SimpleConfig):
+        pass
+
+    cordage.run(func, args=["--trial-index", "1"], settings=settings)
+
+    with pytest.raises(SeriesSpecError):
+        cordage.run(func, args=["--trial-index", "2"], settings=settings)
+
+
 def test_non_dict_series_spec_entry_raises_series_spec_error(settings, tmp_path):
     """A list entry that is not a dict must raise SeriesSpecError."""
 
